@@ -209,6 +209,9 @@ button:disabled, input:disabled { opacity: .55; cursor: default }
 .done .item-content strong { text-decoration: line-through; color: var(--muted) }
 .reminder-actions { display: flex; gap: .3rem; flex-wrap: wrap }
 .reminder-actions > button { font-size: .84rem; padding-inline: .5rem }
+.reminders > li { flex-wrap: wrap }
+.frequency { color: var(--green) }
+.overdue { color: var(--amber) }
 .play-callout { display: flex; align-items: center; gap: .85rem; background: #262820; border-color: #484637 }
 .play-callout .item-icon { color: var(--amber); background: #3b3528; border-color: #58503c }
 .play-callout .button { margin-left: auto }
@@ -263,10 +266,18 @@ summary { color: var(--green); cursor: pointer; min-height: 44px; padding-block:
 .day { display: block; position: relative; min-width: 0; padding: 0; border-radius: 9px; background: #232e25; font-size: .86rem }
 .day[aria-current] { border-color: #94b883 }
 .day[aria-pressed="true"] { background: var(--green); color: var(--green-ink) }
-.marked::after { content: ''; position: absolute; inset: auto auto .26rem calc(50% - 2px); width: 4px; height: 4px; border-radius: 50%; background: var(--amber) }
-.marked[aria-pressed="true"]::after { background: var(--green-ink) }
+.day-dots { position: absolute; inset: auto 0 .28rem; display: flex; justify-content: center; gap: 3px }
+.day-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--amber) }
+.day-dot.complete { background: var(--green) }
+.day-dot.recorded { background: #99cafa }
+.day[aria-pressed="true"] .day-dot { background: #8d5011 }
+.day[aria-pressed="true"] .complete { background: #296327 }
+.day[aria-pressed="true"] .recorded { background: #24577c }
+.calendar-key { display: flex; flex-wrap: wrap; justify-content: center; gap: .3rem .9rem; margin-top: .9rem; font-size: .82rem; color: var(--muted) }
+.calendar-key span { display: inline-flex; gap: .35rem; align-items: center }
+.calendar-key .day-dot { width: 7px; height: 7px }
 .calendar > .quiet { margin-top: .4rem }
-select[aria-label="Питомец"] { max-width: min(45%, 15rem) }
+.care-grid select { width: 100% }
 
 .game-layout { grid-template-columns: minmax(0, 1fr) minmax(210px, 275px) }
 .arena { background: #2b2c20; border: 1px solid #53533c; border-radius: var(--radius); padding: 9px }
@@ -297,6 +308,9 @@ dialog form { padding: 18px; margin: 0 }
 .fields label { display: grid; gap: .32rem; min-width: 0 }
 .fields label > span { color: var(--muted); font-size: .86rem; font-weight: 600 }
 .fields .wide { grid-column: 1 / -1 }
+.repeat-preview { display: flex; flex-wrap: wrap; gap: .35rem .7rem; font-size: .85rem }
+.repeat-preview span { width: 100% }
+.repeat-preview time { color: var(--green); white-space: nowrap }
 input, textarea, select {
   min-width: 0;
   max-width: 100%;

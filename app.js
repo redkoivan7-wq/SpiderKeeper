@@ -1,8 +1,8 @@
 import { LEGACY_KEY, createBackup, openJournal, parseBackup, readLegacy, storeBackup, uid } from './storage.js';
-import { button, careView, empty, h, heading, homeView, icon, link, localStamp, muted, sections } from './ui.js';
+import { button, careView, displayDate, empty, h, heading, homeView, icon, link, localStamp, muted, sections } from './ui.js';
 import { mountGame, paintHero } from './game.js';
 import { setupPwa } from './pwa.js';
-import { migrate } from './model.js';
+import { changeReminder, clock, day, isDate, migrate, reminderDate, reschedule, toggleReminder } from './model.js';
 import { mediaScope } from './media.js';
 import { collectionView, comparisonView, editPet, passportView, pathFor } from './collection.js';
 import { analyticsView, environmentPanel, growthPanel, terrariumStats } from './analytics.js';
@@ -211,29 +211,86 @@ function choicesForPets(optional) {
   ];
 }
 
+function setCarePet(pet) {
+  filters.pet = pet;
+  route = pet ? pathFor('care', pet) : 'care';
+  history.replaceState(null, '', '#' + route);
+}
+
 function editReminder(item) {
-  const now = localStamp();
-  showForm(item ? 'Изменить напоминание' : 'Новое напоминание', [
-    control('title', 'Что нужно сделать', item?.title, { required: true, placeholder: 'Например, заменить воду' }),
-    control('petId', 'Паук', item?.petId ?? (routeParts(route).area === 'care' ? filters.pet : ''), { choices: choicesForPets(true) }),
-    control('date', 'Дата', item?.date || (routeParts(route).area === 'care' && filters.day) || now.slice(0, 10), { type: 'date', required: true }),
+  const inCare = routeParts(route).area === 'care';
+  const start = control('date', 'Дата', item?.date || (inCare && filters.day) || localStamp().slice(0, 10),
+    { type: 'date', required: true });
+  const every = item?.repeat?.every;
+  const custom = every && ![1, 7, 14, 'monthly'].includes(every);
+  const frequency = control('repeat', 'Повторять', custom ? 'custom' : String(every ?? ''), { choices: [
+    ['', 'Не повторять'], ['1', 'Каждый день'], ['7', 'Каждую неделю'], ['14', 'Каждые две недели'],
+    ['monthly', 'Каждый месяц'], ['custom', 'Свой интервал']
+  ] });
+  const interval = control('interval', 'Интервал в днях', custom ? every : 3,
+    { type: 'number', min: 1, max: 365, step: 1, required: true });
+  const end = control('until', 'До даты включительно', item?.repeat?.until, { type: 'date' });
+  const preview = h('p', { class: 'muted repeat-preview', 'aria-live': 'polite' });
+  const schedule = h('div', { class: 'form-subgroup' }, frequency, interval, end, preview);
+  const mode = frequency.querySelector('select');
+  const date = start.querySelector('input');
+  const days = interval.querySelector('input');
+  const until = end.querySelector('input');
+  const repeatEvery = () => mode.value === 'monthly' ? 'monthly' : Number(mode.value === 'custom' ? days.value : mode.value);
+  function updatePreview() {
+    interval.hidden = days.disabled = mode.value !== 'custom';
+    end.hidden = until.disabled = preview.hidden = !mode.value;
+    start.querySelector('span').textContent = mode.value ? 'Первая дата' : 'Дата';
+    until.min = date.value;
+    preview.textContent = '';
+    if (!mode.value || !isDate(date.value) || !days.validity.valid || !until.validity.valid) return;
+    const row = { date: date.value, repeat: { every: repeatEvery(), until: until.value } };
+    const dates = [0, 1, 2].map(index => reminderDate(row, index)).filter(Boolean);
+    preview.append(h('span', {}, (dates.length === 1 ? 'Одна дата' : 'Первые даты') +
+      (until.value ? '' : ' · без даты окончания')), ...dates.map(key => h('time', { datetime: key }, displayDate(key))));
+  }
+  for (const field of [date, mode, days, until]) {
+    field.addEventListener('input', updatePreview);
+    field.addEventListener('change', updatePreview);
+  }
+  updatePreview();
+  const task = control('title', 'Что нужно сделать', item?.title, { required: true, placeholder: 'Например, заменить воду' });
+  const pet = control('petId', 'Паук', item?.petId ?? (inCare ? filters.pet : ''), { choices: choicesForPets(true) });
+  task.classList.add('wide');
+  pet.classList.add('wide');
+  const inputs = [
+    task, pet, start,
     control('time', 'Время', item?.time, { type: 'time' }),
+    schedule,
     control('note', 'Комментарий', item?.note, { type: 'textarea' })
-  ], async input => {
+  ];
+  if (item?.repeat) inputs.push(h('small', { class: 'wide' },
+    'Изменения затронут всю серию. Выполненные даты вне нового расписания сохранятся отдельно.'));
+  if (item) inputs.push(button(item.repeat ? 'Остановить серию' : 'Удалить напоминание', () => {
+    showForm(item.repeat ? 'Остановить серию?' : 'Удалить напоминание?', [
+      h('p', { class: 'wide' }, '«' + item.title + '»' + (item.repeat
+        ? '. Все невыполненные повторы исчезнут. Выполненные даты останутся в календаре.' : ''))
+    ], async () => {
+      await commit(current => changeReminder(current.reminders, item, reschedule(item, null, uid)));
+      return item.repeat ? 'Серия остановлена.' : 'Напоминание удалено.';
+    }, item.repeat ? 'Остановить' : 'Удалить');
+  }, 'quiet error wide'));
+  showForm(item?.repeat ? 'Изменить серию' : item ? 'Изменить напоминание' : 'Новое напоминание', inputs, async input => {
     const title = String(input.get('title')).trim();
     if (!title) throw new Error('Введите название напоминания.');
+    const next = { id: item?.id || uid(), petId: input.get('petId'), title,
+      date: day(input.get('date'), true), time: clock(input.get('time')), note: String(input.get('note')).trim(), done: false };
+    if (mode.value) next.repeat = { every: repeatEvery(), until: day(input.get('until')), completed: [] };
     await commit(current => {
-      const next = { id: item?.id || uid(), petId: input.get('petId'), title,
-        date: input.get('date'), time: input.get('time'), note: String(input.get('note')).trim(), done: item?.done || false };
+      if (next.petId && !current.pets.some(pet => pet.id === next.petId)) throw new Error('Карточка паука недоступна.');
       if (!item) current.reminders.push(next);
-      else {
-        const index = current.reminders.findIndex(reminder => reminder.id === item.id);
-        if (JSON.stringify(current.reminders[index]) !== JSON.stringify(item)) {
-          throw new Error('Напоминание изменилось в другом окне. Откройте его заново.');
-        }
-        current.reminders[index] = next;
-      }
+      else changeReminder(current.reminders, item, reschedule(item, next, uid));
     });
+    if (inCare && (!item || item.date !== next.date)) {
+      filters.month = new Date(next.date + 'T12:00:00');
+      if (filters.day) filters.day = next.date;
+    }
+    if (inCare && filters.pet && filters.pet !== next.petId) setCarePet(next.petId);
     return 'Напоминание сохранено.';
   });
 }
@@ -243,22 +300,19 @@ const actions = {
   measure: () => measurement(data, makeAPI()),
   async toggleReminder(item) {
     try {
-      await commit(current => {
-        const match = current.reminders.find(reminder => reminder.id === item.id);
-        if (match) match.done = !item.done;
-      });
+      await commit(current => toggleReminder(current.reminders, item));
       render();
+      notice((item.done ? 'Возвращено в план · ' : 'Выполнено · ') + displayDate(item.date));
     } catch (error) { notice(errorMessage(error)); }
   },
   filterPet(pet) {
-    filters.pet = pet;
-    route = pet ? pathFor('care', pet) : 'care';
-    history.replaceState(null, '', '#' + route);
+    setCarePet(pet);
     render();
     screen.querySelector('select').focus();
   },
   filterDay(day) {
     filters.day = day;
+    if (day) filters.month = new Date(day + 'T12:00:00');
     render();
     (screen.querySelector('.day[aria-pressed="true"]') || screen.querySelector('.calendar-head button'))?.focus();
   },
@@ -369,7 +423,7 @@ function settingsView() {
     }
   });
   return [
-    heading('Настройки', 'SpiderKeeper 0.3 · резервные копии, установка и внешний вид'),
+    heading('Настройки', 'SpiderKeeper 0.4 · резервные копии, установка и внешний вид'),
     h('div', { class: 'two-up' }, backup, install),
     h('section', { class: 'panel' }, h('h2', {}, 'Внешний вид'),
       h('label', { class: 'check' }, motion, 'Использовать анимации интерфейса и эффекты игры'))

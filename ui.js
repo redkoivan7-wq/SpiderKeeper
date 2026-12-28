@@ -1,5 +1,6 @@
 import { species } from './catalog.js';
 import { labels, ru } from './strings.js';
+import { reminderOccurrence, scheduled } from './model.js';
 
 const paths = {
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -100,23 +101,30 @@ export function eventList(items, data, edit) {
       edit && button('Изменить', () => edit(item))
     ))) : empty('Записей пока нет.');
 }
+function repeatLabel(rule) {
+  const label = { 1: 'Ежедневно', 7: 'Еженедельно', 14: 'Раз в две недели', monthly: 'Ежемесячно' }[rule.every];
+  return (label || 'Интервал в днях · ' + rule.every) + (rule.until ? ' · по ' + displayDate(rule.until) : '');
+}
 function reminderList(items, data, actions) {
-  return items.length ? h('ul', { class: 'items' }, items.map(item =>
-    h('li', { class: item.done ? 'done' : undefined },
+  return items.length ? h('ul', { class: 'items reminders' }, items.map(item => {
+    const row = item.reminder;
+    const overdue = !item.done && order(item) < (item.time ? localStamp() : localStamp().slice(0, 10));
+    return h('li', { class: item.done ? 'done' : undefined },
       h('span', { class: 'item-icon' }, icon('bell')),
-      h('div', { class: 'item-content' }, h('strong', {}, item.title),
-        h('small', {}, [
-          dated(item), item.petId && nameOf(data, item.petId),
-          !item.done && order(item) < (item.time ? localStamp() : localStamp().slice(0, 10)) && 'Просрочено'
-        ].filter(Boolean).join(' · ')),
-        item.note && h('p', {}, item.note)),
+      h('div', { class: 'item-content' }, h('strong', {}, row.title),
+        h('small', {}, dated(item), row.petId && ' · ' + nameOf(data, row.petId),
+          overdue && h('span', { class: 'overdue' }, ' · Просрочено')),
+        row.repeat && h('small', { class: 'frequency' }, repeatLabel(row.repeat)),
+        row.note && h('p', {}, row.note)),
       actions && h('div', { class: 'reminder-actions' },
-        button('Изменить', () => actions.editReminder(item), 'secondary'),
+        button(row.repeat ? 'Изменить серию' : 'Изменить', () => actions.editReminder(row), 'secondary'),
         button(item.done ? 'Вернуть' : 'Готово', () => actions.toggleReminder(item), item.done ? 'secondary' : 'primary')
       )
-    ))) : empty('Напоминаний пока нет.');
+    );
+  })) : empty('Напоминаний пока нет.');
 }
-const pending = items => [...items].filter(item => !item.done).sort((a, b) => order(a).localeCompare(order(b)));
+const agenda = (rows, day) => rows.map(row => reminderOccurrence(row, day)).filter(Boolean)
+  .sort((a, b) => Number(a.done) - Number(b.done) || order(a).localeCompare(order(b)));
 
 export function panel(title, body, action) {
   return h('section', { class: 'panel' },
@@ -148,7 +156,7 @@ export function homeView(data, actions, terrariumSummary) {
       stat('Последняя линька', 'molt', displayDate(molt?.date), molt ? nameOf(data, molt.petId) : 'Ожидает записи')),
     h('div', { class: 'two-up' },
       panel('Последние события', eventList(events.slice(0, 4), data), link('Весь дневник', 'care', 'quiet', 'arrow')),
-      panel('Ближайшие напоминания', reminderList(pending(data.reminders).slice(0, 4), data),
+      panel('Ближайшие напоминания', reminderList(agenda(data.reminders).filter(item => !item.done).slice(0, 4), data, actions),
         button('Добавить', actions.addReminder, 'quiet', 'plus'))),
     h('details', { class: 'panel home-molts' }, h('summary', {}, 'Последние линьки питомцев'),
       eventList(recent(data.pets.map(pet => lastEvent(data, pet, ru.molt)).filter(Boolean)).slice(0, 5), data)),
@@ -178,25 +186,35 @@ export function calendarView(date, day, events, reminders, onMonth, onDay) {
   const start = (first.getDay() + 6) % 7;
   const length = new Date(year, month + 1, 0).getDate();
   const today = localStamp().slice(0, 10);
-  const marked = new Set([...events, ...reminders].map(item => item.date));
+  const records = new Set(events.map(item => item.date));
+  const markers = { pending: 'План', complete: 'Готово', recorded: 'Запись' };
+  const dot = key => h('i', { class: 'day-dot ' + key, 'aria-hidden': 'true' });
+  const rules = reminders.map(row => ({ row, completed: new Set(row.repeat?.completed) }));
   const labels = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map(label => h('span', { class: 'weekday' }, label));
   const blanks = Array.from({ length: start }, () => h('span', { 'aria-hidden': 'true' }));
   const days = Array.from({ length }, (_, index) => {
     const dayKey = localStamp(new Date(year, month, index + 1, 12)).slice(0, 10);
+    const marks = new Set();
+    for (const { row, completed } of rules) {
+      if (scheduled(row, dayKey)) marks.add(row.done || completed.has(dayKey) ? 'complete' : 'pending');
+    }
+    if (records.has(dayKey)) marks.add('recorded');
+    const keys = Object.keys(markers).filter(key => marks.has(key));
     return h('button', {
-      type: 'button', class: 'day' + (marked.has(dayKey) ? ' marked' : ''),
-      'aria-label': displayDate(dayKey) + (marked.has(dayKey) ? ', есть записи' : ''),
+      type: 'button', class: 'day', 'data-date': dayKey,
+      'aria-label': [displayDate(dayKey), ...keys.map(key => markers[key])].join(', '),
       'aria-current': dayKey === today ? 'date' : undefined, 'aria-pressed': String(dayKey === day),
       click: () => onDay(dayKey)
-    }, String(index + 1));
+    }, String(index + 1), h('span', { class: 'day-dots' }, keys.map(dot)));
   });
   return h('section', { class: 'panel calendar' },
-    h('h2', {}, 'Календарь ухода'),
+    h('div', { class: 'section-head' }, h('h2', {}, 'Календарь ухода'), button('Сегодня', () => onDay(today), 'quiet')),
     h('div', { class: 'calendar-head' },
       h('button', { type: 'button', class: 'quiet', 'aria-label': 'Предыдущий месяц', click: () => onMonth(-1) }, icon('left')),
       h('strong', {}, monthFormat.format(first)),
       h('button', { type: 'button', class: 'quiet', 'aria-label': 'Следующий месяц', click: () => onMonth(1) }, icon('right'))),
     h('div', { class: 'calendar-grid' }, labels, blanks, days),
+    h('div', { class: 'calendar-key' }, Object.entries(markers).map(([key, label]) => h('span', {}, dot(key), label))),
     day && button('Показать все дни', () => onDay(''), 'quiet'));
 }
 
@@ -209,17 +227,21 @@ export function careView(data, actions, filters) {
   const datedFilter = item => !filters.day || item.date === filters.day;
   const events = recent(data.events.filter(belongs));
   const reminders = data.reminders.filter(belongs);
-  const visible = reminders.filter(datedFilter).sort((a, b) => Number(a.done) - Number(b.done) || order(a).localeCompare(order(b)));
+  const visible = agenda(reminders, filters.day);
   return [
     heading('Уход', 'Дневник наблюдений, календарь и напоминания',
       h('div', { class: 'actions' },
         button('Напоминание', actions.addReminder, 'secondary', 'bell'),
         button('Запись', () => actions.addEvent(filters.pet, undefined, filters.day), 'primary', 'plus'))),
     h('div', { class: 'care-grid' },
-      calendarView(filters.month, filters.day, events, reminders, actions.changeMonth, actions.filterDay),
+      h('div', { class: 'stack' }, select,
+        calendarView(filters.month, filters.day, events, reminders, actions.changeMonth, actions.filterDay)),
       h('div', { class: 'stack' },
-        panel(filters.day ? displayDate(filters.day) : 'История ухода', eventList(events.filter(datedFilter), data, actions.editEvent), select),
-        panel('Напоминания', reminderList(visible, data, actions)))
+        panel(filters.day ? 'Задачи на ' + displayDate(filters.day) : 'Напоминания', [
+          !filters.day && reminders.some(row => row.repeat) && muted('В каждой серии показана первая невыполненная дата. Выберите день в календаре, чтобы увидеть остальные повторы.'),
+          reminderList(visible, data, actions)
+        ]),
+        panel(filters.day ? 'Записи за ' + displayDate(filters.day) : 'История ухода', eventList(events.filter(datedFilter), data, actions.editEvent)))
     )
   ];
 }
