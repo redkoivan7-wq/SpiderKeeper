@@ -20,10 +20,16 @@ const temp = await mkdtemp(join(scratch, 'spiderkeeper-browser-'));
 assert.equal(dirname(temp), scratch);
 assert(basename(temp).startsWith('spiderkeeper-browser-'));
 const downloads = join(temp, 'downloads');
-await mkdir(downloads);
-let workerVersion = '1';
+let workerVersion = '2';
+let registrationId;
+// Capture the notification passed to the OS without ringing the developer's device.
+const captureNotification = `
+self.registration.showNotification = async (title, options) => {
+  for (const client of await self.clients.matchAll()) client.postMessage({ title, options });
+};
+`;
 const { server, url } = await serve(0, (path, body) => path === 'sw.js'
-  ? body.toString().replace("const CACHE = PREFIX + '1';", "const CACHE = PREFIX + '" + workerVersion + "';") : body);
+  ? body.toString().replace("const CACHE = PREFIX + '2';", "const CACHE = PREFIX + '" + workerVersion + "';") + captureNotification : body);
 const browser = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run',
   '--disable-background-networking', '--remote-debugging-port=0', '--user-data-dir=' + join(temp, 'profile'),
   'about:blank'], { windowsHide: true, stdio: process.env.SPIDERKEEPER_BROWSER_DEBUG ? 'inherit' : 'ignore' });
@@ -107,6 +113,9 @@ try {
   socket = new WebSocket('ws://127.0.0.1:' + endpoint.join(''));
   socket.addEventListener('message', event => {
     const message = JSON.parse(event.data);
+    if (message.method === 'ServiceWorker.workerRegistrationUpdated') {
+      for (const reg of message.params.registrations) if (reg.scopeURL === url) registrationId = reg.registrationId;
+    }
     if (message.method === 'Runtime.exceptionThrown') runtimeErrors.push(message.params.exceptionDetails);
     const call = pending.get(message.id);
     if (!call) return;
@@ -120,6 +129,7 @@ try {
   });
   const targets = await send('Target.getTargets', {}, null);
   await attach(targets.targetInfos.find(info => info.type === 'page').targetId);
+  await send('ServiceWorker.enable');
 
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.origin === ` + text(new URL(url).origin) +
     ` && !sessionStorage.getItem('seeded')) {
@@ -318,6 +328,56 @@ try {
   await check(includes('Поставить поилку'), 'persistence after reload');
   assert(await evaluate(includes('Исходная вода')));
 
+  await go('care/1');
+  await clickLabel('Сегодня');
+  const today = await evaluate('document.querySelector(".day[aria-current]").dataset.date');
+  const next = new Date(Date.parse(today) + 3 * 86400000).toISOString().slice(0, 10);
+  const dayButton = date => '.day[data-date="' + date + '"]';
+  await clickLabel('Напоминание');
+  assert.equal(await evaluate('document.querySelector("#form [name=petId]").value'), '1');
+  assert.equal(await evaluate('document.querySelector("#form [name=date]").value'), today);
+  await value('title', 'Проверить поилку');
+  await value('repeat', 'custom');
+  await value('interval', '3');
+  await value('until', next);
+  await value('time', '09:30');
+  assert(await evaluate(includes('Первые даты')));
+  const captureCare = async label => {
+    if (!process.env.SPIDERKEEPER_SCREENSHOT_DIR) return;
+    const { data } = await send('Page.captureScreenshot', { format: 'png' });
+    await writeFile(join(process.env.SPIDERKEEPER_SCREENSHOT_DIR, label + '.png'), Buffer.from(data, 'base64'));
+  };
+  for (const width of [320, 375, 430, 768, 1280, 390]) {
+    await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile: width < 800 });
+    assert(await evaluate('document.querySelector("#dialog").scrollWidth <= document.querySelector("#dialog").clientWidth'),
+      'reminder form overflow at ' + width);
+  }
+  await captureCare('schedule');
+  await submit();
+  await check(exists(dayButton(today) + ' .pending'), 'calendar pending');
+  await captureCare('calendar');
+  await clickLabel('Готово');
+  await check(exists(dayButton(today) + ' .complete'), 'marked for today');
+  if (today.slice(0, 7) !== next.slice(0, 7)) await click('button[aria-label="Следующий месяц"]');
+  await click(dayButton(next));
+  assert(await evaluate(includes('Проверить поилку')));
+  assert(!(await evaluate(exists('.reminders .done'))));
+  await clickLabel('Готово');
+  await check(exists(dayButton(next) + ' .complete'), 'series completed');
+  await go('home');
+  assert(!(await evaluate(includes('Проверить поилку'))));
+  await go('care/1');
+  await click(dayButton(next));
+  await clickLabel('Вернуть');
+  await check(exists(dayButton(next) + ' .pending'), 'undo only second date');
+  await clickLabel('Сегодня');
+  assert(await evaluate(exists(dayButton(today) + ' .complete')));
+  await go('care/2');
+  assert(!(await evaluate(includes('Проверить поилку'))));
+  await go('home');
+  assert(await evaluate(includes('Проверить поилку')));
+  await send('Emulation.clearDeviceMetricsOverride');
+
   await go('game');
   await clickLabel('Начать охоту');
   await check(includes('Охота идёт.'), 'game running');
@@ -353,6 +413,7 @@ try {
   const record = await evaluate('Number(localStorage.getItem("spiderkeeper_game_record"))');
 
   await go('settings');
+  await mkdir(downloads);
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads }, null);
   await clickLabel('Экспортировать');
   const filename = await until(async () => (await readdir(downloads)).find(name => name.endsWith('.json')), 'backup download');
@@ -362,6 +423,8 @@ try {
   assert.equal(parsed.version, 3);
   assert.equal(parsed.events.length, 7);
   assert.equal(parsed.reminders[0].done, true);
+  assert.equal(parsed.reminders.length, 2);
+  assert.deepEqual(parsed.reminders[1].repeat, { every: 3, until: next, completed: [today] });
   assert.equal(parsed.terraria.length, 2);
   assert.equal(parsed.album.length, 2);
   assert.equal(parsed.stock.length, 4);
@@ -379,6 +442,57 @@ try {
   assert.equal(await evaluate('document.querySelectorAll(".pet-card").length'), 3);
 
   await check('Boolean(navigator.serviceWorker.controller)', 'service worker control');
+  await until(() => registrationId, 'service worker registration ID');
+  await evaluate(`navigator.serviceWorker.addEventListener('message', e => { window.pushNotice = e.data; })`);
+  await send('ServiceWorker.deliverPushMessage', { origin: new URL(url).origin, registrationId,
+    data: JSON.stringify({ date: next, time: '09:30', rules: [today + '/3'] }) });
+  await check('window.pushNotice?.options?.body === "Проверить поилку · Джипи"', 'local reminder text from a Web Push event');
+  assert.equal(await evaluate('window.pushNotice.options.data.route'), 'care//' + next);
+  await go('care//' + next);
+  assert(await evaluate(exists(dayButton(next) + '[aria-pressed=true]')));
+  assert(await evaluate(includes('Проверить поилку')));
+  await go('settings');
+  await evaluate(`(() => {
+    window.pushCalls = [];
+    Object.defineProperty(Notification, 'permission', { value: 'granted', configurable: true });
+    Notification.requestPermission = async () => 'granted';
+    const original = window.fetch;
+    window.fetch = async (url, opts) => {
+      if (!String(url).startsWith('https://spiderkeeper-push.')) return original(url, opts);
+      pushCalls.push({ path: new URL(url).pathname, body: JSON.parse(opts.body || '{}') });
+      return Response.json({key: 'B'.repeat(87)});
+    };
+    let active;
+    PushManager.prototype.subscribe = async () => active = {
+      endpoint: 'https://web.push.apple.com/test', unsubscribe: async () => {active = undefined;}
+    };
+    PushManager.prototype.getSubscription = async () => active;
+  })()`);
+  await clickLabel('Подключить');
+  await value('code', 'fake-test-code');
+  await submit();
+  await clickLabel('Проверить уведомления');
+  await check('pushCalls.at(-1)?.path === "/test"', 'test notification request');
+  const uploaded = await evaluate('pushCalls.find(x => x.path === "/sync").body.schedule');
+  assert.deepEqual(uploaded, [{ date: today, time: '09:30', repeat: { every: 3, until: next, completed: [today] } }]);
+  await go('home');
+  await click('[data-period=today]');
+  assert(!(await evaluate(exists('.plan-list .reminders'))));
+  await click('[data-period=next]');
+  assert(await evaluate(includes('Проверить поилку')));
+  assert(await evaluate(includes('27 °C выше 24')));
+  await clickLabel('Замена воды');
+  assert.equal(await evaluate('document.querySelector("#form [name=type]").value'), 'Вода');
+  await click('#cancel');
+  await go('care//' + next);
+  await clickLabel('Готово');
+  await check('pushCalls.at(-1).body.schedule?.[0].repeat.completed.length === 2', 'push schedule update');
+  await clickLabel('Вернуть');
+  await check('pushCalls.at(-1).body.schedule?.[0].repeat.completed.length === 1', 'push schedule undo');
+  await go('settings');
+  await clickLabel('Отключить');
+  await check('pushCalls.at(-1).path === "/remove" && !localStorage.getItem("spiderkeeper_push_v1")', 'disconnect');
+  await reopen();
   const manifest = await evaluate('fetch("./manifest.webmanifest").then(r => r.json())');
   assert.equal(manifest.display, 'standalone');
   assert.equal(new URL(manifest.start_url, url).href, url);
@@ -401,7 +515,8 @@ try {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       await writeFile(join(process.env.SPIDERKEEPER_SCREENSHOT_DIR, 'spiderkeeper-' + width + '.png'), Buffer.from(data, 'base64'));
       if (width === 390) {
-        for (const [area, path] of [['album', passport], ['terrarium', terrariums[0]], ['feeds', feed]]) {
+        for (const [area, path] of [['album', passport], ['terrarium', terrariums[0]], ['feeds', feed], ['pets','pets'],
+          ['analytics','analytics'], ['care','care'], ['settings','settings'], ['game','game'], ['stock','feeds'], ['terraria','terraria']]) {
           await go(path);
           const screenshot = await send('Page.captureScreenshot', { format: 'png' });
           await writeFile(join(process.env.SPIDERKEEPER_SCREENSHOT_DIR, 'spiderkeeper-' + area + '.png'), Buffer.from(screenshot.data, 'base64'));
@@ -411,7 +526,8 @@ try {
   }
 
   await evaluate('caches.open("spiderkeeper-stage002-1").then(() => true)');
-  workerVersion = '2';
+  await evaluate('caches.open("spiderkeeper-stage003-1").then(() => true)');
+  workerVersion = '3';
   await go('settings');
   await clickLabel('Проверить обновления');
   await check(includes('Доступно обновление SpiderKeeper'), 'waiting update');
@@ -423,13 +539,18 @@ try {
   await click('#cancel');
   await clickLabel('Обновить');
   await check(exists('#nav [aria-current="page"]'), 'updated application');
-  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage003-2") && !keys.includes("spiderkeeper-stage003-1") && !keys.includes("spiderkeeper-stage002-1"))',
+  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage004-3") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
     'versioned cache cleanup');
 
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   await send('Page.navigate', { url: url + '?offline=1#home' });
   await check(includes('Без сети'), 'offline shell navigation');
   await check(includes('Последние события') + ' && ' + includes('Линька завершена'), 'offline journal and data');
+  await click('.reminders .primary');
+  await check('!' + includes('Проверить поилку'), 'offline completion from home');
+  await go('care/1');
+  await reopen();
+  await check(exists('.reminders .done'), 'offline series survives restart');
   await go('pets');
   await evaluate('[...document.querySelectorAll(".collection-card")].find(card => card.innerText.includes("Рыжик")).scrollIntoView({block:"center"})');
   await check('Boolean([...document.images].find(img => img.alt === "Фото питомца Рыжик обновлён" && img.naturalWidth === 320))', 'offline photo');
@@ -461,6 +582,23 @@ try {
   assert(await evaluate(includes('Кормление прошло')));
   assert(await evaluate(includes('Линька завершена')));
   await check(exists('.items .done'), 'completed reminders restored');
+  await go('care/1');
+  await clickLabel('Сегодня');
+  assert(await evaluate(exists('.reminders .done')));
+  await clickLabel('Изменить серию');
+  await value('repeat', 'monthly');
+  await value('until', '');
+  await submit();
+  await check(includes('Ежемесячно'), 'edit restored series');
+  await clickLabel('Изменить серию');
+  await clickLabel('Остановить серию');
+  await submit();
+  assert(await evaluate(exists('.reminders .done')));
+  assert(!(await evaluate(includes('Ежемесячно'))));
+  await clickLabel('Изменить');
+  await clickLabel('Удалить напоминание');
+  await submit();
+  assert(!(await evaluate(includes('Проверить поилку'))));
   await go(terrariums[1]);
   assert(await evaluate(includes('Текущий питомец · Рыжик обновлён')));
   await go(terrariums[0]);
@@ -565,7 +703,7 @@ try {
   await clickLabel('Добавить паука');
   assert(!(await evaluate('document.querySelector("#dialog").open')));
   assert.deepEqual(runtimeErrors, []);
-  console.log('Passed: v1, live IndexedDB v2 migration, v2/v3 import, album/molt/placement/feed/chart UI, XSS-safe text, offline writes, game, all viewport widths, update/cache cleanup, storage unavailable and quota rollback.');
+  console.log('Passed: service worker push, simulated pairing and schedule sync, dashboard, calendar, recurring reminders, v1, live IndexedDB v2 migration, v2/v3 import, album/molt/placement/feed/chart UI, XSS-safe text, offline writes, game, all viewport widths, update/cache cleanup, storage unavailable and quota rollback.');
 } finally {
   socket?.close();
   browser.kill();

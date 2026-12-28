@@ -1,0 +1,17 @@
+CREATE TABLE IF NOT EXISTS devices (
+  id TEXT PRIMARY KEY,
+  subscription TEXT NOT NULL,
+  schedule TEXT NOT NULL,
+  zone TEXT NOT NULL,
+  since INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deliveries (
+  device TEXT REFERENCES devices(id) ON DELETE CASCADE,
+  stamp TEXT NOT NULL,
+  created INTEGER NOT NULL,
+  PRIMARY KEY(device, stamp)
+);
+CREATE TABLE IF NOT EXISTS scheduler (
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  last_run INTEGER NOT NULL
+);

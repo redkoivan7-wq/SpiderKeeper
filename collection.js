@@ -11,7 +11,8 @@ export const choice = (title, items, selected, change) => {
   node.addEventListener('change', () => change(node.value));
   return node;
 };
-export const detail = (title, value) => h('div', {}, h('dt', {}, title), h('dd', {}, value ?? '—'));
+export const detail = (title, value) => value === '—' || (!value && value !== 0) ? null
+  : h('div', {}, h('dt', {}, title), h('dd', {}, value));
 const dateLabel = date => date ? displayDate(date) : 'Дата неизвестна';
 const photosFor = (data, id) => [...data.album].filter(item => item.petId === id).sort((a, b) => b.date.localeCompare(a.date));
 const petPhoto = (data, pet) => data.album.find(item => item.petId === pet.id && item.originalId === pet.photoId);
@@ -24,7 +25,7 @@ export function collectionView(data, api, filters) {
   const search = h('input', { type: 'search', 'aria-label': 'Поиск по имени и виду', placeholder: 'Имя или вид', value: filters.query });
   const select = (name, attr, options) => choice(name, options, filters[attr], value => { filters[attr] = value; update(); });
   const scientific = [...new Set(data.pets.map(pet => pet.scientific).filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const controls = h('div', { class: 'collection-filters' }, search,
+  const controls = h('div', { class: 'collection-filters' },
     select('Пол', 'sex', [['', 'Любой пол'], ...Object.entries(labels.sex)]),
     select('Возрастная группа', 'maturity', [['', 'Любой возраст'], ['juvenile', 'Молодые'], ['adult', 'Взрослые']]),
     select('Научное название', 'species', [['', 'Все виды'], ...scientific.map(type => [type, type])]),
@@ -46,17 +47,17 @@ export function collectionView(data, api, filters) {
       (!filters.sex || pet.sex === filters.sex) && (!filters.maturity || pet.maturity === filters.maturity) &&
       (!filters.species || pet.scientific === filters.species)
     )).sort(compare);
-    state.textContent = 'Питомцев в списке: ' + filtered.length;
+    state.textContent = filtered.length + ' из ' + data.pets.length;
     results.classList.toggle('compact', filters.mode === 'rows');
     results.replaceChildren(...(filtered.length ? filtered.map(pet => {
       const photo = petPhoto(data, pet);
       const terrarium = data.terraria.find(item => item.id === placed(data, pet.id));
       return h('article', { class: 'pet-card collection-card' },
-        h('div', { class: 'pet-art' }, scope.picture(photo?.thumbId || pet.photoId, 'Фото питомца ' + pet.name)),
+        pet.photoId && h('div', { class: 'pet-art' }, scope.picture(photo?.thumbId || pet.photoId, 'Фото питомца ' + pet.name)),
         h('div', { class: 'pet-body' },
           h('h2', {}, h('a', { href: '#' + pathFor('pets', pet.id) }, pet.name)),
           pet.scientific && h('p', { class: 'scientific' }, h('i', {}, pet.scientific)),
-          h('div', { class: 'tags' }, [labels.sex[pet.sex], pet.stage || labels.maturity[pet.maturity],
+          h('div', { class: 'tags' }, [pet.sex !== 'unknown' && labels.sex[pet.sex], pet.stage || (pet.maturity && labels.maturity[pet.maturity]),
             pet.sizeCm !== null ? cm(pet.sizeCm) : pet.size, pet.archived && ru.archive].filter(Boolean).map(tag => h('span', {}, tag))),
           h('dl', { class: 'pet-details' }, detail(ru.molt, displayDate(lastEvent(data, pet, ru.molt)?.date)),
             detail(ru.feeding, displayDate(lastEvent(data, pet, ru.feeding)?.date)),
@@ -68,9 +69,11 @@ export function collectionView(data, api, filters) {
   }
   update();
   return [
-    heading(ru.collection, 'Карточки пауков и история содержания', button('Добавить паука', () => editPet(api), 'primary', 'plus')),
+    heading(ru.collection, null, button('Добавить паука', () => editPet(api), 'primary', 'plus')),
     h('div', { class: 'actions' }, link(ru.terraria, 'terraria'), link(ru.feeds, 'feeds'), link(ru.analytics, 'analytics')),
-    h('section', { class: 'panel' }, controls, state), results, catalogView()
+    h('section', { class: 'panel' }, h('div', { class: 'filter-search' }, search, state),
+      h('details', { class: 'filter-options', open: Boolean(filters.sex || filters.maturity || filters.species || filters.availability !== 'active') },
+        h('summary', {}, 'Фильтры, сортировка и архив'), controls)), results, catalogView()
   ];
 }
 
@@ -246,10 +249,10 @@ export function passportView(data, pet, api, analytics) {
         button('Изменить подпись', () => editPhoto(api, pet, item), 'quiet'),
         button('Удалить', () => removePhoto(api, item), 'quiet'))))) : empty('Фотографии ещё не добавлены.');
   const personal = [
-    detail(petFields.scientific, pet.scientific || '—'), detail(petFields.species, pet.species || '—'),
-    detail(petFields.confidence, labels.confidence[pet.confidence]), detail(petFields.origin, pet.origin || '—'),
-    detail(petFields.sex, labels.sex[pet.sex]), detail(petFields.age, pet.age || '—'),
-    detail(petFields.stage, pet.stage || labels.maturity[pet.maturity]), detail('Размер', pet.sizeCm === null ? pet.size || '—' : labels.metric[pet.metric] + ' · ' + cm(pet.sizeCm)),
+    pet.archived && detail(petFields.scientific, pet.scientific || '—'), detail(petFields.species, pet.species || '—'),
+    pet.confidence !== 'unknown' && detail(petFields.confidence, labels.confidence[pet.confidence]), detail(petFields.origin, pet.origin || '—'),
+    pet.sex !== 'unknown' && detail(petFields.sex, labels.sex[pet.sex]), detail(petFields.age, pet.age || '—'),
+    detail(petFields.stage, pet.stage || (pet.maturity && labels.maturity[pet.maturity])), detail('Размер', pet.sizeCm === null ? pet.size || '—' : labels.metric[pet.metric] + ' · ' + cm(pet.sizeCm)),
     detail(petFields.acquired, displayDate(pet.acquired)), detail(ru.molt, displayDate(lastEvent(data, pet, ru.molt)?.date)),
     detail(ru.feeding, displayDate(lastEvent(data, pet, ru.feeding)?.date)),
     detail('Террариум', terrarium ? h('a', { href: '#' + pathFor('terraria', terrarium.id) }, terrarium.name) : ru.emptyHome),
@@ -265,7 +268,9 @@ export function passportView(data, pet, api, analytics) {
   return [
     h('div', { class: 'actions section-links' }, link('К коллекции', 'pets', 'quiet', 'left'), link('Дневник', pathFor('care', pet.id)),
       link(ru.analytics, pathFor('analytics', pet.id))),
-    heading(pet.name, pet.archived ? 'Паспорт · архив' : ru.passport, button('Изменить', () => editPet(api, pet))),
+    heading(pet.name, pet.archived ? 'Паспорт · архив' : pet.scientific, button('Изменить', () => editPet(api, pet))),
+    !pet.archived && h('div', { class: 'actions' }, button('Кормление', () => api.addEvent(pet.id, ru.feeding), 'primary', 'feed'),
+      button('Линька', () => api.addEvent(pet.id, ru.molt), 'secondary', 'molt')),
     h('div', { class: 'two-up passport-panels' },
       panel('Сведения', h('div', {}, h('dl', { class: 'facts' }, personal),
         h('div', { class: 'actions' }, !pet.archived && button('Переселить', () => api.move(pet)),
@@ -277,9 +282,7 @@ export function passportView(data, pet, api, analytics) {
     panel(ru.album, gallery, h('div', { class: 'actions' }, button('Добавить фото', () => editPhoto(api, pet), 'primary', 'plus'),
       album.length >= 2 && link(ru.compare, pathFor('pets', pet.id, 'compare')))),
     analytics,
-    panel('Записи питомца', eventList(history, data, api.editEvent),
-      h('div', { class: 'actions' }, button('Кормление', () => api.addEvent(pet.id, ru.feeding)),
-        button('Линька', () => api.addEvent(pet.id, ru.molt)))),
+    panel('Записи питомца', eventList(history, data, api.editEvent)),
     panel('Переселения', movement.length ? h('ul', { class: 'items' }, movement) : empty('Переселений пока нет.')),
     h('details', { class: 'panel' }, h('summary', {}, 'История изменений'),
       pet.history.map(entry => h('div', { class: 'history-entry' }, h('strong', {}, displayStamp(entry.at)),

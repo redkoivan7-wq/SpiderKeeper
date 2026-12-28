@@ -1,9 +1,9 @@
-const PREFIX = 'spiderkeeper-stage003-';
-const CACHE = PREFIX + '1';
+const PREFIX = 'spiderkeeper-stage004-';
+const CACHE = PREFIX + '2';
 const url = path => new URL(path, self.registration.scope).href;
 const entry = url('./');
 const shell = [
-  'index.html', 'styles.css', 'collection.css', 'model.js', 'strings.js', 'collection.js',
+  'index.html', 'styles.css', 'collection.css', 'model.js', 'strings.js', 'collection.js', 'push.js',
   'media.js', 'terraria.js', 'feed.js', 'analytics.js', 'care.js', 'app.js', 'ui.js', 'storage.js', 'catalog.js', 'game.js', 'pwa.js',
   'manifest.webmanifest', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png'
 ].map(url);
@@ -17,7 +17,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => (key.startsWith(PREFIX) || key.startsWith('spiderkeeper-stage002-')) && key !== CACHE)
+    await Promise.all(keys.filter(key => (key.startsWith(PREFIX) || /^spiderkeeper-stage00[23]-/.test(key)) && key !== CACHE)
       .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
@@ -25,6 +25,59 @@ self.addEventListener('activate', event => {
 
 self.addEventListener('message', event => {
   if (event.data === 'ACTIVATE_UPDATE') event.waitUntil(self.skipWaiting());
+});
+
+// Resolve personal details on the device, even when the PWA is closed.
+function reminderNames({ date, time, rules }) {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open('spiderkeeper');
+    request.onerror = request.onblocked = () => reject();
+    request.onupgradeneeded = () => request.transaction.abort();
+    request.onsuccess = () => {
+      const db = request.result;
+      try {
+        const get = db.transaction('journal').objectStore('journal').get('data');
+        get.onerror = () => reject();
+        get.onsuccess = () => {
+          try {
+            const { reminders, pets } = get.result;
+            resolve(reminders.filter(row => row.time === time && !row.done &&
+              rules.includes(row.date + '/' + (row.repeat?.every ?? '')) &&
+              (!row.repeat?.until || row.repeat.until >= date) && !row.repeat?.completed.includes(date))
+              .map(row => [row.title, pets.find(pet => pet.id === row.petId)?.name].filter(Boolean).join(' · ')));
+          } catch { reject(); }
+        };
+      } catch { reject(); }
+      finally { db.close(); }
+    };
+  });
+}
+
+self.addEventListener('push', event => {
+  event.waitUntil((async () => {
+    let message;
+    try { message = event.data?.json(); } catch { /* Show a generic notification. */ }
+    const { date, time, test } = message || {};
+    const names = test ? [] : await reminderNames(message || {}).catch(() => []);
+    const title = test ? 'SpiderKeeper · Проверка' : 'SpiderKeeper · ' + (time || 'Уход');
+    const body = test ? 'Уведомления подключены.' : names.join('\n').slice(0, 220) || 'Проверьте план ухода в приложении.';
+    await self.registration.showNotification(title, {
+      body, icon: url('icons/icon-192.png'), tag: test ? 'sk-test' : 'sk-' + date + time,
+      data: { route: test ? 'settings' : /^\d{4}-\d{2}-\d{2}$/.test(date) ? 'care//' + date : 'care' }
+    });
+  })());
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const route = event.notification.data?.route || 'care';
+    const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    const client = windows.find(win => win.url.startsWith(entry));
+    if (!client) return self.clients.openWindow(entry + '#' + route);
+    await client.focus();
+    client.postMessage({ type: 'OPEN_REMINDER', route });
+  })());
 });
 
 self.addEventListener('fetch', event => {

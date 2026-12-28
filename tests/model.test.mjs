@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { daysBetween, mergeCollections, migrate, movePet, occupancy, postStock, stockCounts, terrariumDefaults,
-  undoStock, validate } from '../model.js';
-import { normalize, parseBackup } from '../storage.js';
+import { changeReminder, dailyPlan, daysBetween, mergeCollections, migrate, movePet, occupancy, postStock, reminderDate,
+  reminderOccurrence, reschedule, scheduled, stockCounts, terrariumDefaults, toggleReminder, undoStock, validate } from '../model.js';
+import { createBackup, normalize, parseBackup } from '../storage.js';
 
 const date = '2026-11-21';
 const at = date + 'T08:00:00.000Z';
@@ -107,4 +107,98 @@ test('date differences and malformed v3 references', () => {
   data.album.push({ id: 'photo', petId: 'missing', originalId: 'file', thumbId: '', date: '', caption: '', optimized: false });
   assert.throws(() => parseBackup(JSON.stringify({ format: 'spiderkeeper', version: 3, ...data, photos: [] })), /связанная карточка/);
   assert.throws(() => parseBackup('{'), SyntaxError);
+});
+
+const series = (every, until = '') => ({
+  id: 'r', date: '2024-01-31', time: '09:30', petId: '1', title: 'Вода', note: '', done: false,
+  repeat: { every, until, completed: [] }
+});
+
+test('calendar repeats use the original day, leap years and inclusive ends', () => {
+  const row = series('monthly', '2024-04-30');
+  assert.deepEqual([0, 1, 2, 3, 4].map(i => reminderDate(row, i)),
+    ['2024-01-31', '2024-02-29', '2024-03-31', '2024-04-30', '']);
+  assert(scheduled(row, '2024-02-29'));
+  assert(!scheduled(row, '2024-03-29'));
+  assert(!scheduled(row, '2024-05-31'));
+  assert.equal(reminderDate(series('monthly'), 13), '2025-02-28');
+  for (const interval of [1, 3, 7, 14, 365]) {
+    const daily = series(interval);
+    const date = reminderDate(daily, 50);
+    assert.equal(daysBetween(daily.date, date), 50 * interval);
+    assert(scheduled(daily, date));
+    assert(!scheduled(daily, '2024-01-30'));
+  }
+});
+
+test('one mark per occurrence, undo, finite schedules and stale actions', () => {
+  const rows = [series(7, '2024-02-07')];
+  const first = reminderOccurrence(rows[0]);
+  assert.equal(reminderOccurrence(rows[0], '2024-02-01'), null);
+  toggleReminder(rows, reminderOccurrence(rows[0], '2024-02-07'));
+  assert.equal(reminderOccurrence(rows[0]).date, first.date);
+  assert.throws(() => toggleReminder(rows, first), /другом окне/);
+  toggleReminder(rows, reminderOccurrence(rows[0]));
+  assert.equal(reminderOccurrence(rows[0]).done, true);
+  toggleReminder(rows, reminderOccurrence(rows[0], first.date));
+  assert.deepEqual(rows[0].repeat.completed, ['2024-02-07']);
+  assert.equal(reminderOccurrence(rows[0]).done, false);
+  assert.equal(rows.length, 1);
+});
+
+test('daily overview separates late, all-day and future tasks and skips completed dates', () => {
+  const monthly = series('monthly');
+  monthly.repeat.completed = ['2024-01-31', '2024-03-31'];
+  const daily = series(1);
+  daily.time = '';
+  const plan = dailyPlan([monthly, daily], '2024-02-29T09:30');
+  assert.deepEqual(plan.overdue.map(row => row.date), ['2024-01-31']);
+  assert.deepEqual(plan.today.map(row => row.time), ['09:30', '']);
+  assert.deepEqual(plan.next.map(row => row.date), ['2024-03-01', '2024-04-30']);
+  assert.equal(dailyPlan([monthly], '2024-02-29T09:31').overdue.length, 1);
+  monthly.repeat.completed.push('2024-02-29');
+  assert.equal(dailyPlan([monthly], '2024-02-29T09:31').completed, 1);
+  assert.equal(dailyPlan([series(7, '2024-02-07')], '2025-01-01T10:00').next.length, 0);
+});
+
+test('editing or stopping preserves completed dates and leaves one-off behavior intact', () => {
+  const row = series(1);
+  row.repeat.completed = [row.date, '2024-02-01'];
+  const edited = reschedule(row, series(7), () => 'saved');
+  assert.deepEqual(edited[0].repeat.completed, [row.date]);
+  assert.equal(reminderOccurrence(edited[0]).date, '2024-02-07');
+  assert.equal(edited[1].date, '2024-02-01');
+  assert.equal(edited[1].done, true);
+  assert(!edited[1].repeat);
+  const single = edited[1];
+  changeReminder(edited, edited[0], reschedule(edited[0], null, () => 'finished'));
+  assert(edited.every(row => row.done && !row.repeat));
+  assert.deepEqual(reschedule(single, null), []);
+  assert.equal(reschedule(single, { ...single, date: '2024-03-15', done: false })[0].done, true);
+});
+
+test('series in v3 survive export, duplicate imports and pet conflicts', async () => {
+  const data = baseline();
+  data.reminders = [series(14)];
+  toggleReminder(data.reminders, reminderOccurrence(data.reminders[0]));
+  const backup = parseBackup(await createBackup({ data, photos: new Map() }, 0));
+  const current = baseline();
+  current.pets[0].name = 'Другой паук';
+  mergeCollections(current, backup.data, new Map());
+  mergeCollections(current, backup.data, new Map());
+  assert.equal(current.reminders.length, 1);
+  assert.equal(current.reminders[0].petId, current.pets[1].id);
+  assert.equal(reminderOccurrence(current.reminders[0]).date, '2024-02-14');
+  validate(current);
+});
+
+test('invalid or ambiguous schedules are rejected before import', () => {
+  for (const patch of [{ every: 0 }, { every: -1 }, { every: 1.5 }, { every: 366 }, { every: '7' },
+    { until: '2024-01-30' }, { until: '2024-02-31' }, { completed: ['2024-02-01'] },
+    { completed: ['2024-01-31', '2024-01-31'] }, { completed: null }]) {
+    const row = series(7);
+    Object.assign(row.repeat, patch);
+    assert.throws(() => parseBackup(JSON.stringify({ format: 'spiderkeeper', version: 3,
+      ...baseline(), reminders: [row], photos: [] })), /интервал/);
+  }
 });

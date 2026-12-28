@@ -146,6 +146,18 @@ function maintenance(api, terrarium) {
 }
 
 const isOut = (value, min, max) => (min !== null && value < min) || (max !== null && value > max);
+export function environmentAlerts(data, item) {
+  const history = recent(data.environment.filter(row => row.terrariumId === item.id));
+  const alerts = [];
+  for (const [field, unit, low, high] of [['temperature', '°C', item.tempMin, item.tempMax],
+    ['humidity', '%', item.humidityMin, item.humidityMax]]) {
+    const row = history.find(entry => entry[field] !== null);
+    if (row && isOut(row[field], low, high)) {
+      alerts.push(row[field] + ' ' + unit + (low !== null && row[field] < low ? ' ниже ' + low : ' выше ' + high));
+    }
+  }
+  return alerts;
+}
 const bound = (low, high) => low === null && high === null ? 'Диапазон не задан' : (low ?? '—') + ' … ' + (high ?? '—');
 export function environmentSummary(data, item, detailed = false) {
   const history = recent(data.environment.filter(row => row.terrariumId === item.id));
@@ -174,13 +186,13 @@ export function terrariaView(data, api) {
   const occupied = occupancy(data);
   return [
     link('К коллекции', 'pets', 'quiet', 'left'),
-    heading(ru.terraria, 'Жилые места, измерения и обслуживание', button('Добавить террариум', () => editTerrarium(data, api), 'primary', 'plus')),
+    heading(ru.terraria, null, button('Добавить террариум', () => editTerrarium(data, api), 'primary', 'plus')),
     data.terraria.length ? h('div', { class: 'pet-grid' }, data.terraria.map(item => {
       const pet = data.pets.find(owner => owner.id === occupied.get(item.id));
       return h('article', { class: 'pet-card' },
         item.photoId && h('div', { class: 'pet-art' }, api.picture(item.thumbId || item.photoId, 'Террариум ' + item.name)),
         h('div', { class: 'pet-body' }, h('h2', {}, h('a', { href: '#' + pathFor('terraria', item.id) }, item.name)),
-          muted([labels.terrarium[item.kind], pet?.name || 'Пустой'].join(' · ')), environmentSummary(data, item),
+          muted([item.kind && labels.terrarium[item.kind], pet?.name || 'Свободен'].filter(Boolean).join(' · ')), environmentSummary(data, item),
           h('div', { class: 'actions' }, link('Открыть', pathFor('terraria', item.id), 'primary'),
             button('Изменить', () => editTerrarium(data, api, item)))));
     })) : empty('Добавьте первый террариум. Существующие карточки пауков можно привязать позже.')
@@ -202,7 +214,7 @@ export function terrariumView(data, item, api, graphs) {
     h('div', { class: 'actions' }, link(ru.terraria, 'terraria', 'quiet', 'left'), link(ru.analytics, pathFor('terraria', item.id, 'stats'))),
     heading(item.name, occupant ? 'Текущий питомец · ' + occupant.name : 'Террариум свободен', button('Изменить', () => editTerrarium(data, api, item))),
     h('div', { class: 'two-up terrarium-panels' },
-      panel('Паспорт террариума', h('div', {}, h('dl', { class: 'facts' }, fields.map(key => detail(terrariumFields[key], display(key)))),
+      panel('Паспорт террариума', h('div', {}, h('dl', { class: 'facts' }, fields.filter(key => item[key] !== '').map(key => detail(terrariumFields[key], display(key)))),
         h('div', { class: 'actions' }, occupant ? [link('К паспорту паука', pathFor('pets', occupant.id)),
           button('Переселить', () => assign(data, api, occupant))] : button('Назначить паука', () => assign(data, api, undefined, item))))),
       panel('Параметры среды', h('div', {}, muted('Ручные измерения'), environmentSummary(data, item, true),

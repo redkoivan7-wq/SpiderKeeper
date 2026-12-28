@@ -77,6 +77,140 @@ export function isDate(date) {
 export function daysBetween(from, to) {
   return isDate(from) && isDate(to) ? Math.round((Date.parse(to) - Date.parse(from)) / 86400000) : null;
 }
+
+// Always count from the original date. A short February must not shift March.
+export function reminderDate(row, index) {
+  const date = new Date(row.date + 'T00:00:00Z');
+  if (row.repeat.every === 'monthly') {
+    const day = date.getUTCDate();
+    date.setUTCMonth(date.getUTCMonth() + index + 1, 0);
+    date.setUTCDate(Math.min(day, date.getUTCDate()));
+  } else {
+    date.setUTCDate(date.getUTCDate() + index * row.repeat.every);
+  }
+  if (date.getUTCFullYear() > 9999) return '';
+  const key = date.toISOString().slice(0, 10);
+  return row.repeat.until && key > row.repeat.until ? '' : key;
+}
+
+export function scheduled(row, date) {
+  if (!row.repeat) return date === row.date;
+  if (!isDate(date) || date < row.date || (row.repeat.until && date > row.repeat.until)) return false;
+  if (row.repeat.every !== 'monthly') return daysBetween(row.date, date) % row.repeat.every === 0;
+  const month = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7));
+  return reminderDate(row, month(date) - month(row.date)) === date;
+}
+
+// With no day selected, show one outstanding occurrence per series, including overdue ones.
+export function reminderOccurrence(row, day = '') {
+  if (day && !scheduled(row, day)) return null;
+  let date = day || row.date;
+  let done = row.done;
+  if (row.repeat) {
+    const completed = new Set(row.repeat.completed);
+    if (!day) {
+      for (let index = 1; completed.has(date); index++) {
+        const next = reminderDate(row, index);
+        if (!next) break;
+        date = next;
+      }
+    }
+    done = completed.has(date);
+  }
+  return { reminder: row, date, time: row.time, done };
+}
+
+// Find the next date without walking through years of overdue occurrences.
+export function nextAfter(row, today) {
+  if (row.date > today) {
+    const item = reminderOccurrence(row);
+    return item.done ? null : item;
+  }
+  if (!row.repeat) return null;
+  const month = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7));
+  let index = row.repeat.every === 'monthly' ? month(today) - month(row.date)
+    : Math.floor(daysBetween(row.date, today) / row.repeat.every) + 1;
+  const completed = new Set(row.repeat.completed);
+  while (true) {
+    const date = reminderDate(row, index++);
+    if (!date) return null;
+    if (date > today && !completed.has(date)) return { reminder: row, date, time: row.time, done: false };
+  }
+}
+
+export function dailyPlan(rows, now) {
+  const today = now.slice(0, 10);
+  const plan = { overdue: [], today: [], next: [], completed: 0 };
+  for (const row of rows) {
+    const first = reminderOccurrence(row);
+    const current = reminderOccurrence(row, today);
+    if (!first.done && first.date < today) plan.overdue.push(first);
+    if (current?.done) plan.completed++;
+    else if (current) {
+      if (row.time && row.time < now.slice(11)) {
+        plan.overdue.push(current);
+      } else plan.today.push(current);
+    }
+    const future = nextAfter(row, today);
+    if (future) plan.next.push(future);
+  }
+  for (const list of [plan.overdue, plan.today, plan.next]) {
+    list.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '24:00').localeCompare(b.time || '24:00'));
+  }
+  return plan;
+}
+
+export function changeReminder(rows, original, replacement) {
+  const index = rows.findIndex(row => row.id === original.id);
+  if (index < 0 || !same(rows[index], original)) {
+    throw new Error('Напоминание изменилось в другом окне. Откройте его заново.');
+  }
+  rows.splice(index, 1, ...replacement);
+}
+
+export function toggleReminder(rows, { reminder, date, done }) {
+  if (!scheduled(reminder, date)) throw new Error('На этот день нет напоминания.');
+  const next = { ...reminder };
+  if (reminder.repeat) {
+    const completed = new Set(reminder.repeat.completed);
+    if (done) completed.delete(date);
+    else completed.add(date);
+    next.repeat = { ...reminder.repeat, completed: [...completed].sort() };
+  } else next.done = !done;
+  changeReminder(rows, reminder, [next]);
+}
+
+// Preserve completed dates outside the edited schedule as individual reminders.
+export function reschedule(original, next, uid) {
+  const rows = next ? [next] : [];
+  if (!original.repeat && !next?.repeat) {
+    if (next) next.done = original.done;
+    return rows;
+  }
+  const completed = original.repeat?.completed ?? (original.done && next ? [original.date] : []);
+  for (const date of completed) {
+    if (next && scheduled(next, date)) {
+      if (next.repeat) next.repeat.completed.push(date);
+      else next.done = true;
+    } else {
+      const { repeat, ...single } = original;
+      rows.push({ ...single, id: uid(), date, done: true });
+    }
+  }
+  return rows;
+}
+
+export function validateSchedule(row) {
+  const rule = row.repeat;
+  if (rule === undefined) return;
+  if (!rule || row.done || !isDate(row.date) ||
+      !(rule.every === 'monthly' || (Number.isInteger(rule.every) && rule.every >= 1 && rule.every <= 365)) ||
+      !(rule.until === '' || (isDate(rule.until) && rule.until >= row.date)) ||
+      !Array.isArray(rule.completed) || new Set(rule.completed).size !== rule.completed.length ||
+      rule.completed.some(date => !scheduled(row, date))) {
+    throw new Error('Проверьте даты и интервал повторяющегося напоминания.');
+  }
+}
 export function amount(value, min = 0, max = Number.MAX_SAFE_INTEGER, whole = false) {
   if (value === '' || value === null || value === undefined) return null;
   const parsed = Number(value);
@@ -186,6 +320,7 @@ export function validate(data, photos) {
   const pets = checkedRows(data, 'pets', petRules);
   const events = checkedRows(data, 'events', { petId: ID, type: ID, date: string, time: string, detail: string, note: string });
   checkedRows(data, 'reminders', { title: ID, date: ID, petId: string, time: string, note: string, done: bool });
+  for (const row of data.reminders) validateSchedule(row);
   const tables = Object.fromEntries(lists.map(key => [key, checkedRows(data, key, rules[key])]));
   const exists = (table, key) => !key || table.has(key);
   for (const row of [...data.album, ...data.placements, ...data.growth]) {
