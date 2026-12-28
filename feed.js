@@ -102,11 +102,11 @@ export function feedView(data, api, id) {
   const title = ru.feeds;
   if (!id) return [
     link('К коллекции', 'pets', 'quiet', 'left'),
-    heading(title, 'Запасы кормовых насекомых', button('Добавить корм', () => editFeed(api), 'primary', 'plus')),
+    heading(title, null, button('Добавить корм', () => editFeed(api), 'primary', 'plus')),
     data.feeds.length ? h('div', { class: 'pet-grid' }, data.feeds.map(feed =>
       h('article', { class: 'panel feed-tile' }, h('h2', {}, h('a', { href: '#' + pathFor('feeds', feed.id) }, feed.name)),
         h('strong', { class: 'quantity' }, String(counts.get(feed.id) || 0) + ' шт.'),
-        muted([feed.size, feed.location].filter(Boolean).join(' · ')),
+        (feed.size || feed.location) && muted([feed.size, feed.location].filter(Boolean).join(' · ')),
         h('div', { class: 'actions' }, link('Открыть запас', pathFor('feeds', feed.id)),
           button('Добавить запас', () => adjust(api, feed, 'add'), 'primary'))))) : empty('Добавьте любую позицию корма для своей коллекции.')
   ];

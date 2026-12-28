@@ -172,7 +172,7 @@ export function analyticsView(data, api, pet) {
   }
   return [
     link('На главную', 'home', 'quiet', 'left'),
-    heading(ru.analytics, 'Питомцы, события, измерения и расходы'),
+    heading(ru.analytics),
     periods('Сводка коллекции', period => {
       const events = recent(inPeriod(data.events, period));
       const expense = costs(inPeriod(data.feeds, period, 'acquired'));

@@ -1,7 +1,12 @@
 /* Collection, media and charts */
 #content > section > .button { justify-self: start }
-.home-shortcuts, .period-content { margin-top: .65rem }
-.home-shortcuts { margin-top: 0 }
+.period-content { margin-top: .65rem }
+.filter-options { margin-top: .6rem }
+.filter-options summary { cursor: pointer; color: var(--green); padding-block: .6rem }
+.filter-options .collection-filters { margin-top: .4rem }
+.filter-search { display: flex; align-items: center; gap: .6rem }
+.filter-search input { width: 100% }
+.filter-search .muted { white-space: nowrap; font-size: .9rem }
 .home-terra, .collection-results, .album-grid { display: grid; gap: .85rem; min-width: 0 }
 .home-terra, .collection-results { grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr)) }
 .collection-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr)); gap: .55rem }
@@ -9,6 +14,10 @@
 .collection-results.compact { grid-template-columns: minmax(0, 1fr) }
 .compact .collection-card { display: grid; grid-template-columns: minmax(72px, 118px) minmax(0, 1fr) }
 .compact .pet-art { min-height: 100%; aspect-ratio: auto }
+.compact .pet-body:only-child { grid-column: 1 / -1 }
+.tags:empty, .facts:empty { display: none }
+.statistics-grid .stat { min-height: 0; align-content: space-between }
+.statistics-grid .muted { font-size: .88rem }
 .compact .pet-body { padding: .8rem 1rem }
 .collection-card h2, .feed-tile h2, .facts dd { overflow-wrap: anywhere }
 .pet-art .media-slot { position: absolute; inset: 0 }
@@ -79,7 +88,7 @@
   .compare-pair { grid-template-columns: repeat(2, minmax(0, 1fr)) }
 }
 @media (max-width: 590px) {
-  .passport-panels > :last-child, .terrarium-panels > :last-child { grid-row: 1 }
+  .terrarium-panels > :last-child { grid-row: 1 }
   .section-links { gap: .4rem }
   .section-links > .button { padding-inline: .5rem; font-size: .9rem }
 }

@@ -120,6 +120,46 @@ export function reminderOccurrence(row, day = '') {
   return { reminder: row, date, time: row.time, done };
 }
 
+// Find the next date without walking through years of overdue occurrences.
+export function nextAfter(row, today) {
+  if (row.date > today) {
+    const item = reminderOccurrence(row);
+    return item.done ? null : item;
+  }
+  if (!row.repeat) return null;
+  const month = value => Number(value.slice(0, 4)) * 12 + Number(value.slice(5, 7));
+  let index = row.repeat.every === 'monthly' ? month(today) - month(row.date)
+    : Math.floor(daysBetween(row.date, today) / row.repeat.every) + 1;
+  const completed = new Set(row.repeat.completed);
+  while (true) {
+    const date = reminderDate(row, index++);
+    if (!date) return null;
+    if (date > today && !completed.has(date)) return { reminder: row, date, time: row.time, done: false };
+  }
+}
+
+export function dailyPlan(rows, now) {
+  const today = now.slice(0, 10);
+  const plan = { overdue: [], today: [], next: [], completed: 0 };
+  for (const row of rows) {
+    const first = reminderOccurrence(row);
+    const current = reminderOccurrence(row, today);
+    if (!first.done && first.date < today) plan.overdue.push(first);
+    if (current?.done) plan.completed++;
+    else if (current) {
+      if (row.time && row.time < now.slice(11)) {
+        plan.overdue.push(current);
+      } else plan.today.push(current);
+    }
+    const future = nextAfter(row, today);
+    if (future) plan.next.push(future);
+  }
+  for (const list of [plan.overdue, plan.today, plan.next]) {
+    list.sort((a, b) => a.date.localeCompare(b.date) || (a.time || '24:00').localeCompare(b.time || '24:00'));
+  }
+  return plan;
+}
+
 export function changeReminder(rows, original, replacement) {
   const index = rows.findIndex(row => row.id === original.id);
   if (index < 0 || !same(rows[index], original)) {
@@ -160,7 +200,7 @@ export function reschedule(original, next, uid) {
   return rows;
 }
 
-function validateSchedule(row) {
+export function validateSchedule(row) {
   const rule = row.repeat;
   if (rule === undefined) return;
   if (!rule || row.done || !isDate(row.date) ||

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { changeReminder, daysBetween, mergeCollections, migrate, movePet, occupancy, postStock, reminderDate,
+import { changeReminder, dailyPlan, daysBetween, mergeCollections, migrate, movePet, occupancy, postStock, reminderDate,
   reminderOccurrence, reschedule, scheduled, stockCounts, terrariumDefaults, toggleReminder, undoStock, validate } from '../model.js';
 import { createBackup, normalize, parseBackup } from '../storage.js';
 
@@ -144,6 +144,21 @@ test('one mark per occurrence, undo, finite schedules and stale actions', () => 
   assert.deepEqual(rows[0].repeat.completed, ['2024-02-07']);
   assert.equal(reminderOccurrence(rows[0]).done, false);
   assert.equal(rows.length, 1);
+});
+
+test('daily overview separates late, all-day and future tasks and skips completed dates', () => {
+  const monthly = series('monthly');
+  monthly.repeat.completed = ['2024-01-31', '2024-03-31'];
+  const daily = series(1);
+  daily.time = '';
+  const plan = dailyPlan([monthly, daily], '2024-02-29T09:30');
+  assert.deepEqual(plan.overdue.map(row => row.date), ['2024-01-31']);
+  assert.deepEqual(plan.today.map(row => row.time), ['09:30', '']);
+  assert.deepEqual(plan.next.map(row => row.date), ['2024-03-01', '2024-04-30']);
+  assert.equal(dailyPlan([monthly], '2024-02-29T09:31').overdue.length, 1);
+  monthly.repeat.completed.push('2024-02-29');
+  assert.equal(dailyPlan([monthly], '2024-02-29T09:31').completed, 1);
+  assert.equal(dailyPlan([series(7, '2024-02-07')], '2025-01-01T10:00').next.length, 0);
 });
 
 test('editing or stopping preserves completed dates and leaves one-off behavior intact', () => {

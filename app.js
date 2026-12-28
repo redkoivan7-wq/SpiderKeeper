@@ -2,13 +2,14 @@ import { LEGACY_KEY, createBackup, openJournal, parseBackup, readLegacy, storeBa
 import { button, careView, displayDate, empty, h, heading, homeView, icon, link, localStamp, muted, sections } from './ui.js';
 import { mountGame, paintHero } from './game.js';
 import { setupPwa } from './pwa.js';
+import { setupNotifications } from './push.js';
 import { changeReminder, clock, day, isDate, migrate, reminderDate, reschedule, toggleReminder } from './model.js';
 import { mediaScope } from './media.js';
 import { collectionView, comparisonView, editPet, passportView, pathFor } from './collection.js';
 import { analyticsView, environmentPanel, growthPanel, terrariumStats } from './analytics.js';
 import { eventEditor } from './care.js';
 import { feedView } from './feed.js';
-import { assign, environmentSummary, measurement, terrariaView, terrariumView } from './terraria.js';
+import { assign, environmentAlerts, environmentSummary, measurement, terrariaView, terrariumView } from './terraria.js';
 import { ru } from './strings.js';
 
 const $ = id => document.getElementById(id);
@@ -46,13 +47,29 @@ function notice(message) {
   clearTimeout(statusTimer);
   status.textContent = message;
   status.hidden = false;
-  statusTimer = setTimeout(() => { status.hidden = true; }, 6500);
+  statusTimer = setTimeout(() => { status.hidden = true; }, 3200);
 }
 const pwa = setupPwa({
   connection: $('connection'), update: $('update'), notice,
   canReload: () => !busy && !dialog.open
 });
 pwa.installAvailable.addEventListener('change', () => { if (route === 'settings') render(); });
+const notifications = setupNotifications({
+  control, showForm, notice, read: () => journal.read(),
+  redraw() { if (route === 'settings' && !dialog.open && !busy) render(); }
+});
+let pendingRoute;
+navigator.serviceWorker?.addEventListener('message', ({ data }) => {
+  if (data?.type !== 'OPEN_REMINDER') return;
+  if (dialog.open || busy) pendingRoute = data.route;
+  else openReminder(data.route);
+});
+function openReminder(path) {
+  if (path === route) {
+    route = undefined;
+    navigate();
+  } else location.hash = path;
+}
 
 function errorMessage(error) {
   if (error?.name === 'QuotaExceededError') return 'Недостаточно места на устройстве. Уменьшите размер фото или освободите место.';
@@ -119,7 +136,11 @@ function render() {
       const reading = data.terraria.length ? h('div', { class: 'home-terra' }, data.terraria.slice(0, 3).map(item =>
         h('article', { class: 'stat' }, link(item.name, pathFor('terraria', item.id), 'quiet'), environmentSummary(data, item))))
         : empty('Добавьте террариум, чтобы видеть его параметры.');
-      screen.append(...homeView(data, actions, reading));
+      const alerts = data.terraria.flatMap(item => {
+        const warnings = environmentAlerts(data, item);
+        return warnings.length ? [link(item.name + ' · ' + warnings.join(' · '), pathFor('terraria', item.id), 'warning-link', 'arrow')] : [];
+      });
+      screen.append(...homeView(data, actions, reading, alerts));
       paintHero(screen.querySelector('.hero-art'));
       return;
     }
@@ -145,7 +166,8 @@ function navigate() {
   const parts = routeParts(next);
   if (parts.area === 'care') {
     filters.pet = data.pets.some(pet => pet.id === parts.id) ? parts.id : '';
-    filters.day = '';
+    filters.day = isDate(parts.page) ? parts.page : '';
+    if (filters.day) filters.month = new Date(filters.day + 'T12:00:00');
   }
   render();
   window.scrollTo(0, 0);
@@ -164,6 +186,7 @@ async function commit(change) {
 function acceptWrite(next) {
   readingVersion++;
   data = next;
+  notifications.sync();
   record = Math.max(record, readRecord(), data.gameRecord || 0);
 }
 async function write(change, message) {
@@ -207,7 +230,7 @@ function showForm(title, inputs, submit, label = 'Сохранить') {
 function choicesForPets(optional) {
   return [
     ...(optional ? [['', 'Без привязки к пауку']] : []),
-    ...data.pets.map(pet => [pet.id, pet.name])
+    ...data.pets.map(pet => [pet.id, pet.name + (pet.archived ? ' · архив' : '')])
   ];
 }
 
@@ -255,12 +278,14 @@ function editReminder(item) {
   }
   updatePreview();
   const task = control('title', 'Что нужно сделать', item?.title, { required: true, placeholder: 'Например, заменить воду' });
+  const examples = h('div', { class: 'wide task-examples' }, ['Кормление', 'Замена воды', 'Уборка террариума'].map(title =>
+    button(title, () => { task.querySelector('input').value = title; })));
   const pet = control('petId', 'Паук', item?.petId ?? (inCare ? filters.pet : ''), { choices: choicesForPets(true) });
   task.classList.add('wide');
   pet.classList.add('wide');
   const inputs = [
-    task, pet, start,
-    control('time', 'Время', item?.time, { type: 'time' }),
+    task, ...(!item ? [examples] : []), pet, start,
+    control('time', 'Время оповещения', item?.time, { type: 'time' }),
     schedule,
     control('note', 'Комментарий', item?.note, { type: 'textarea' })
   ];
@@ -291,12 +316,15 @@ function editReminder(item) {
       if (filters.day) filters.day = next.date;
     }
     if (inCare && filters.pet && filters.pet !== next.petId) setCarePet(next.petId);
-    return 'Напоминание сохранено.';
+    return next.time && !notifications.connected()
+      ? 'Сохранено. Для оповещений подключите уведомления в настройках.'
+      : 'Напоминание сохранено.';
   });
 }
 
 const actions = {
   addEvent, editEvent, editReminder, addReminder: () => editReminder(),
+  addPet: () => editPet(makeAPI()),
   measure: () => measurement(data, makeAPI()),
   async toggleReminder(item) {
     try {
@@ -312,6 +340,7 @@ const actions = {
   },
   filterDay(day) {
     filters.day = day;
+    setCarePet(filters.pet);
     if (day) filters.month = new Date(day + 'T12:00:00');
     render();
     (screen.querySelector('.day[aria-pressed="true"]') || screen.querySelector('.calendar-head button'))?.focus();
@@ -319,6 +348,7 @@ const actions = {
   changeMonth(offset) {
     filters.month = new Date(filters.month.getFullYear(), filters.month.getMonth() + offset, 1, 12);
     filters.day = '';
+    setCarePet(filters.pet);
     render();
     screen.querySelectorAll('.calendar-head button')[offset === -1 ? 0 : 1].focus();
   }
@@ -350,7 +380,13 @@ form.addEventListener('submit', async event => {
 $('cancel').addEventListener('click', () => dialog.close());
 $('close-dialog').addEventListener('click', () => dialog.close());
 dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
-dialog.addEventListener('close', () => screen.querySelector('h1')?.focus());
+dialog.addEventListener('close', () => {
+  screen.querySelector('h1')?.focus({ preventScroll: true });
+  if (pendingRoute) {
+    openReminder(pendingRoute);
+    pendingRoute = undefined;
+  }
+});
 if (window.visualViewport) {
   const fitDialog = () => document.documentElement.style.setProperty('--dialog-height', Math.floor(window.visualViewport.height * .9) + 'px');
   window.visualViewport.addEventListener('resize', fitDialog);
@@ -375,8 +411,7 @@ function settingsView() {
     h('div', { class: 'actions' }, pwa.canInstall() && button('Установить', pwa.install, 'primary'),
       button('Проверить обновления', pwa.checkUpdates)));
   const backup = h('section', { class: 'panel' }, h('h2', {}, 'Резервная копия'),
-    muted('Копия v3 включает коллекцию, террариумы, уход, измерения, кормовые операции, фото, настройки и рекорд. Импорт добавляет записи. При конфликте сохраняются обе версии.'),
-    muted('Данные хранятся в текущем браузере. Для переноса на другое устройство или в установленное приложение используйте копию.'),
+    muted('Коллекция и фото хранятся на устройстве. Импорт добавляет записи и сохраняет обе версии при конфликте.'),
     h('div', { class: 'actions' },
       button('Экспортировать', async () => {
         try {
@@ -423,10 +458,10 @@ function settingsView() {
     }
   });
   return [
-    heading('Настройки', 'SpiderKeeper 0.4 · резервные копии, установка и внешний вид'),
-    h('div', { class: 'two-up' }, backup, install),
-    h('section', { class: 'panel' }, h('h2', {}, 'Внешний вид'),
-      h('label', { class: 'check' }, motion, 'Использовать анимации интерфейса и эффекты игры'))
+    heading('Настройки', 'SpiderKeeper 0.4'),
+    h('div', { class: 'two-up' }, notifications.view(data.reminders), backup),
+    h('div', { class: 'two-up' }, install, h('section', { class: 'panel' }, h('h2', {}, 'Внешний вид'),
+      h('label', { class: 'check' }, motion, 'Анимации и эффекты игры')))
   ];
 }
 
@@ -445,6 +480,12 @@ async function start() {
     h('a', { href: '#' + id }, icon(symbol), h('span', {}, label))));
   navigate();
   window.addEventListener('hashchange', navigate);
+  let minute = localStamp();
+  setInterval(() => {
+    if (busy || dialog.open || localStamp() === minute) return;
+    minute = localStamp();
+    if (route === 'home' || routeParts(route).area === 'care') render();
+  }, 15000);
   window.addEventListener('focus', async () => {
     if (!journal || busy || dialog.open || route === 'game') return;
     try {
