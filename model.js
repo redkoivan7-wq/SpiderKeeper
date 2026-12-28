@@ -254,6 +254,7 @@ export function undoStock(data, itemId, entry) {
   postStock(data, { ...entry, feedId: original.feedId, delta: -original.delta, kind: 'undo', eventId: '', undoOf: itemId });
 }
 export const photoKeys = data => new Set([
+  data.settings?.coverId,
   ...data.pets.map(pet => pet.photoId),
   ...data.terraria.flatMap(item => [item.photoId, item.thumbId]),
   ...data.album.flatMap(item => [item.originalId, item.thumbId])
@@ -322,6 +323,10 @@ export function validate(data, photos) {
   checkedRows(data, 'reminders', { title: ID, date: ID, petId: string, time: string, note: string, done: bool });
   for (const row of data.reminders) validateSchedule(row);
   const tables = Object.fromEntries(lists.map(key => [key, checkedRows(data, key, rules[key])]));
+  const { coverId = '', feedId = '', largeText = false } = data.settings || {};
+  if (!string(coverId) || !string(feedId) || (feedId && !tables.feeds.has(feedId)) || !bool(largeText)) {
+    throw new Error('Проверьте настройки главного экрана в копии.');
+  }
   const exists = (table, key) => !key || table.has(key);
   for (const row of [...data.album, ...data.placements, ...data.growth]) {
     if (!pets.has(row.petId)) throw new Error('В копии отсутствует связанная карточка паука.');
@@ -452,6 +457,9 @@ export function mergeCollections(current, incoming, files) {
     if (matched.size === received.length) return true;
     return false;
   });
+  const settings = { ...incoming.settings };
+  if (settings.coverId) settings.coverId = remap(files, settings.coverId);
+  if (settings.feedId) settings.feedId = remap(feeds, settings.feedId);
   const usedStock = new Map(current.stock.map(row => [row.id, row]));
   const stockIds = new Map();
   for (const original of incoming.stock) {
@@ -468,4 +476,5 @@ export function mergeCollections(current, incoming, files) {
       current.stock.push(row);
     }
   }
+  return settings;
 }

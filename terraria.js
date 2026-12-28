@@ -153,7 +153,8 @@ export function environmentAlerts(data, item) {
     ['humidity', '%', item.humidityMin, item.humidityMax]]) {
     const row = history.find(entry => entry[field] !== null);
     if (row && isOut(row[field], low, high)) {
-      alerts.push(row[field] + ' ' + unit + (low !== null && row[field] < low ? ' ниже ' + low : ' выше ' + high));
+      alerts.push({ symbol: field === 'temperature' ? 'gauge' : 'water', value: row[field] + ' ' + unit,
+        detail: (low !== null && row[field] < low ? 'Ниже ' + low : 'Выше ' + high) + ' ' + unit });
     }
   }
   return alerts;

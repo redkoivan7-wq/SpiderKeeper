@@ -70,7 +70,8 @@ export function collectionView(data, api, filters) {
   update();
   return [
     heading(ru.collection, null, button('Добавить паука', () => editPet(api), 'primary', 'plus')),
-    h('div', { class: 'actions' }, link(ru.terraria, 'terraria'), link(ru.feeds, 'feeds'), link(ru.analytics, 'analytics')),
+    h('div', { class: 'shortcut-grid collection-links' }, link('Террариумы', 'terraria', 'secondary', 'home'),
+      link('Корм', 'feeds', 'secondary', 'feed'), link(ru.analytics, 'analytics', 'secondary', 'journal')),
     h('section', { class: 'panel' }, h('div', { class: 'filter-search' }, search, state),
       h('details', { class: 'filter-options', open: Boolean(filters.sex || filters.maturity || filters.species || filters.availability !== 'active') },
         h('summary', {}, 'Фильтры, сортировка и архив'), controls)), results, catalogView()

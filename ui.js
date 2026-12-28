@@ -1,19 +1,22 @@
 import { species } from './catalog.js';
 import { labels, ru } from './strings.js';
-import { dailyPlan, reminderOccurrence, scheduled, stockCounts } from './model.js';
+import { reminderOccurrence, scheduled } from './model.js';
 
 const paths = {
   water: 'M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0c0-5-5-9-7-13zM8 15a4 4 0 0 0 4 4',
   gauge: 'M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0zM12 9v9m6-12h3m-3 4h2',
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
-  spider: 'M10 10a2 2 0 0 1 4 0v1a4 4 0 1 1-4 0zM9 10 5 7 4 4m5 9-5-2-2-3m7 7-5 1-2 2m8 0-4 2-1 2m10-12 4-3 1-3m-5 9 5-2 2-3m-7 7 5 1 2 2m-8 0 4 2 1 2',
+  spider: 'M10 9 6 6 5 2m4 9-6-2-2-4m8 8-6 2-2 4m9-4-4 3-1 4M14 9l4-3 1-4m-4 9 6-2 2-4m-8 8 6 2 2 4m-9-4 4 3 1 4M9 9a3 3 0 1 1 6 0 3 3 0 1 1-6 0M8 15a4 5 0 1 1 8 0 4 5 0 1 1-8 0',
   journal: 'M6 3h12a2 2 0 0 1 2 2v16H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zm-2 14h16M8 7h8m-8 4h6',
   game: 'M7 7h10c2 0 3 2 4 5l1 4a2 2 0 0 1-3 2l-4-3H9l-4 3a2 2 0 0 1-3-2l1-4c1-3 2-5 4-5zm1 2v5m-2.5-2.5h5m5 0h.01m3 1h.01',
   settings: 'M11 3h2l.8 2.4 2 .8 2.3-1.1 1.4 1.4-1.1 2.3.8 2 2.4.8v2l-2.4.8-.8 2 1.1 2.3-1.4 1.4-2.3-1.1-2 .8L13 22h-2l-.8-2.4-2-.8-2.3 1.1-1.4-1.4 1.1-2.3-.8-2L2.5 13v-2l2.4-.8.8-2-1.1-2.3L6 4.5l2.3 1.1 2-.8zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
   plus: 'M12 5v14M5 12h14', arrow: 'M4 12h15m-6-6 6 6-6 6',
   clock: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0zM12 7v5l3 2',
   calendar: 'M4 6h16v15H4zM4 10h16M8 3v6m8-6v6',
-  feed: 'M7 11h10m-9 5 4 3 4-3m-4-13v5m-3-2 3 3 3-3',
+  feed: 'M6 13a6 6 0 0 1 12 0v3a6 6 0 0 1-12 0zM9 8V6a3 3 0 0 1 6 0v2M9 4 7 2m8 2 2-2M6 11 3 8m15 3 3-3M6 14H2m16 0h4M6 17l-3 3m15-3 3 3M12 13v8',
+  camera: 'M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  more: 'M5 12h.2M12 12h.2M19 12h.2',
+  check: 'm5 12 4 4 10-10',
   molt: 'M3 19C9 19 9 10 18 5M6 17C2 4 15 3 21 3c0 10-1 18-12 16M11 13V9m0 4h5',
   bell: 'M5 17h14l-2-3V9a5 5 0 1 0-10 0v5zm5 3a2 2 0 0 0 4 0',
   left: 'm14 6-6 6 6 6', right: 'm10 6 6 6-6 6',
@@ -27,6 +30,8 @@ export function icon(name) {
   svg.setAttribute('class', 'icon');
   svg.setAttribute('aria-hidden', 'true');
   path.setAttribute('d', paths[name]);
+  if (name === 'more') svg.classList.add('dots');
+  if (name === 'spider') path.setAttribute('fill', 'currentColor');
   svg.append(path);
   return svg;
 }
@@ -131,67 +136,6 @@ const agenda = (rows, day) => rows.map(row => reminderOccurrence(row, day)).filt
 export function panel(title, body, action) {
   return h('section', { class: 'panel' },
     h('div', { class: 'section-head' }, h('h2', {}, title), action), body);
-}
-
-let planTab;
-function planPanel(data, actions, plan) {
-  const tabs = { overdue: 'Просрочено', today: 'Сегодня', next: 'Дальше' };
-  const labels = { overdue: 'Нет просроченных задач.', today: 'На сегодня задач больше нет.', next: 'На будущее пока ничего не запланировано.' };
-  const list = h('div', { class: 'plan-list' });
-  const switcher = h('div', { class: 'plan-tabs', role: 'group', 'aria-label': 'Срок задачи' });
-  function show(key) {
-    for (const tab of switcher.children) tab.setAttribute('aria-pressed', String(tab.dataset.period === key));
-    const items = plan[key];
-    list.replaceChildren(items.length ? reminderList(items, data, actions, true) : muted(labels[key]));
-  }
-  for (const [key, title] of Object.entries(tabs)) {
-    switcher.append(h('button', { type: 'button', 'data-period': key,
-      click: () => { planTab = key; show(key); } }, h('strong', {}, plan[key].length), title));
-  }
-  show(planTab || (plan.overdue.length ? 'overdue' : plan.today.length || !plan.next.length ? 'today' : 'next'));
-  return h('section', { class: 'panel plan' },
-    h('div', { class: 'section-head' }, h('h2', {}, 'План ухода'), button('Напомнить', actions.addReminder, 'quiet', 'plus')),
-    switcher, list,
-    h('div', { class: 'plan-foot' }, h('small', {}, 'Выполнено сегодня · ' + plan.completed),
-      link('Календарь', 'care', 'quiet', 'calendar')));
-}
-
-export function homeView(data, actions, terrariumSummary, alerts) {
-  const plan = dailyPlan(data.reminders, localStamp());
-  const active = data.pets.filter(pet => !pet.archived);
-  const counts = stockCounts(data);
-  const feeds = data.feeds.filter(feed => !counts.get(feed.id));
-  const now = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', weekday: 'long' }).format(new Date());
-  const shortcuts = h('section', { class: 'panel shortcuts' },
-    h('h2', {}, 'Быстрая запись'),
-    h('div', { class: 'shortcut-grid' },
-      button(ru.feeding, () => actions.addEvent(undefined, ru.feeding), 'primary', 'feed'),
-      button('Замена воды', () => actions.addEvent(undefined, 'Вода'), 'secondary', 'water'),
-      button(ru.molt, () => actions.addEvent(undefined, ru.molt), 'secondary', 'molt'),
-      button('Измерение', actions.measure, 'secondary', 'gauge')),
-    h('div', { class: 'section-head' }, link(ru.analytics, 'analytics', 'quiet', 'arrow'),
-      button('Другая запись', actions.addEvent, 'quiet', 'plus')));
-  const tile = (route, name, value, symbol) => h('a', { href: '#' + route }, icon(symbol), h('span', {}, name), h('strong', {}, value));
-  return [
-    h('section', { class: 'hero' },
-      h('canvas', { class: 'hero-art', width: '740', height: '420', 'aria-hidden': 'true' }),
-      h('div', { class: 'hero-copy' }, h('h1', { tabindex: '-1' }, 'Сегодня'), h('p', {}, now))),
-    !active.length && h('section', { class: 'panel section-head' }, h('h2', {}, 'Моя коллекция'),
-      button('Добавить паука', actions.addPet, 'primary', 'plus')),
-    h('div', { class: 'dashboard' }, h('div', { class: 'stack' }, planPanel(data, actions, plan),
-      (alerts.length || feeds.length) ? h('section', { class: 'panel warnings' }, h('h2', {}, 'Проверьте'),
-        alerts, feeds.map(feed => link('Корм закончился · ' + feed.name, 'feeds/' + encodeURIComponent(feed.id), 'warning-link', 'arrow'))) : null),
-      h('div', { class: 'stack' }, shortcuts,
-        h('div', { class: 'panel summary-links' },
-          tile('pets', 'Питомцы', active.length, 'spider'),
-          tile('terraria', 'Террариумы', data.terraria.length, 'home'),
-          tile('feeds', ru.feeds, data.feeds.length, 'feed')))),
-    h('div', { class: 'two-up' },
-      panel('Последние события', eventList(recent(data.events).slice(0, 4), data), link('Весь дневник', 'care', 'quiet', 'arrow')),
-      panel(ru.terraria, terrariumSummary, link('Все', 'terraria', 'quiet', 'arrow'))),
-    h('details', { class: 'panel home-molts' }, h('summary', {}, 'Последние линьки питомцев'),
-      eventList(recent(data.pets.map(pet => lastEvent(data, pet, ru.molt)).filter(Boolean)).slice(0, 5), data))
-  ].filter(Boolean);
 }
 
 const sourceLink = item => h('a', { href: item.source, target: '_blank', rel: 'noopener noreferrer' },

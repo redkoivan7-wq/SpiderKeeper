@@ -269,6 +269,10 @@ try {
   await go('analytics');
   assert(await evaluate(includes('27 °C')));
 
+  await go('home');
+  await clickLabel('Добавить корм');
+  assert(await evaluate('document.querySelector("[name=pin]").checked'));
+  await click('#cancel');
   await go('feeds');
   await clickLabel('Добавить корм');
   await value('name', 'Тараканы');
@@ -412,7 +416,45 @@ try {
   await clickLabel('Пауза');
   const record = await evaluate('Number(localStorage.getItem("spiderkeeper_game_record"))');
 
+  await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 680, deviceScaleFactor: 1, mobile: true });
+  await go('home');
+  await click('.camera');
+  assert(await evaluate('document.querySelector("#dialog").scrollWidth <= document.querySelector("#dialog").clientWidth'));
+  await value('coverSource', '0');
+  await check('document.querySelector(".cover-preview img")?.naturalWidth > 0', 'album preview');
+  await submit();
+  await check('document.querySelector(".hero img")?.naturalWidth > 0', 'album cover');
+  await click('.camera');
+  await file('cover', 'cover.png', image2, 'image/png');
+  await evaluate('document.querySelector("[name=cover]").dispatchEvent(new Event("change"))');
+  await check('document.querySelector(".cover-preview img")?.naturalWidth === 512', 'upload preview');
+  await submit();
+  await reopen();
+  await check('document.querySelector(".hero img")?.naturalWidth === 512', 'saved cover');
+  await clickLabel('Выбрать корм');
+  const feedId = decodeURIComponent(feed.split('/')[1]);
+  await value('feedId', feedId);
+  await submit();
+  await check(includes('4 шт.') + ' && ' + exists('.available'), 'selected stock balance');
+  await click('#nav .add');
+  await click('.menu .menu-row');
+  assert.equal(await evaluate('document.querySelector("[name=feed]").value'), feedId);
+  assert(!(await evaluate('document.querySelector("[name=debit]").checked')));
+  await click('[name=debit]');
+  await value('feed', '');
+  assert(await evaluate('document.querySelector("[name=debit]").disabled && !document.querySelector("[name=debit]").checked'));
+  assert(await evaluate('document.querySelector("#dialog").scrollWidth <= document.querySelector("#dialog").clientWidth'));
+  await click('.food-choices button:nth-child(3)');
+  assert.equal(await evaluate('document.querySelector("[name=detail]").value'), 'Саранча');
+  await click('#cancel');
+  await click('#bell');
+  assert(await evaluate(exists('.menu[open] .alert-card.climate')));
+  assert(!(await evaluate(exists('.menu[open] .alert-card.available'))));
+  await click('.menu .quiet');
   await go('settings');
+  await click('#largeText');
+  await check(exists('html.large'), 'large text');
+  await send('Emulation.clearDeviceMetricsOverride');
   await mkdir(downloads);
   await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads }, null);
   await clickLabel('Экспортировать');
@@ -421,6 +463,9 @@ try {
   const parsed = JSON.parse(backup.toString());
   assert.equal(parsed.pets.length, 3);
   assert.equal(parsed.version, 3);
+  assert.equal(parsed.settings.feedId, feedId);
+  assert.equal(parsed.settings.largeText, true);
+  assert(parsed.photos.some(([id]) => id === parsed.settings.coverId));
   assert.equal(parsed.events.length, 7);
   assert.equal(parsed.reminders[0].done, true);
   assert.equal(parsed.reminders.length, 2);
@@ -441,6 +486,9 @@ try {
   await go('pets');
   assert.equal(await evaluate('document.querySelectorAll(".pet-card").length'), 3);
 
+  await go('settings');
+  await click('#largeText');
+  await check('!document.documentElement.classList.contains("large")', 'normal text');
   await check('Boolean(navigator.serviceWorker.controller)', 'service worker control');
   await until(() => registrationId, 'service worker registration ID');
   await evaluate(`navigator.serviceWorker.addEventListener('message', e => { window.pushNotice = e.data; })`);
@@ -476,12 +524,11 @@ try {
   const uploaded = await evaluate('pushCalls.find(x => x.path === "/sync").body.schedule');
   assert.deepEqual(uploaded, [{ date: today, time: '09:30', repeat: { every: 3, until: next, completed: [today] } }]);
   await go('home');
-  await click('[data-period=today]');
-  assert(!(await evaluate(exists('.plan-list .reminders'))));
-  await click('[data-period=next]');
+  assert(!(await evaluate(exists('.plan > .tasks .task'))));
+  assert(await evaluate(exists('.upcoming[open] .task')));
   assert(await evaluate(includes('Проверить поилку')));
-  assert(await evaluate(includes('27 °C выше 24')));
-  await clickLabel('Замена воды');
+  assert(await evaluate(includes('27 °C') + ' && ' + includes('Выше 24 °C')));
+  await click('.shortcut-grid button:nth-child(2)');
   assert.equal(await evaluate('document.querySelector("#form [name=type]").value'), 'Вода');
   await click('#cancel');
   await go('care//' + next);
@@ -508,6 +555,9 @@ try {
     for (const route of ['home', 'pets', passport, passport + '/compare', 'care', 'game', 'settings', 'terraria', ...terrariums, 'feeds', feed, 'analytics']) {
       await go(route);
       assert(await evaluate('document.documentElement.scrollWidth <= ' + width), route + ' overflow at ' + width);
+      await evaluate('document.documentElement.classList.add("large")');
+      assert(await evaluate('document.documentElement.scrollWidth <= ' + width), route + ' large text overflow at ' + width);
+      await evaluate('document.documentElement.classList.remove("large")');
       assert.equal(await evaluate('getComputedStyle(document.querySelector("nav")).position'), mobile ? 'fixed' : 'static');
     }
     if (process.env.SPIDERKEEPER_SCREENSHOT_DIR) {
@@ -527,6 +577,7 @@ try {
 
   await evaluate('caches.open("spiderkeeper-stage002-1").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage003-1").then(() => true)');
+  await evaluate('caches.open("spiderkeeper-stage004-2").then(() => true)');
   workerVersion = '3';
   await go('settings');
   await clickLabel('Проверить обновления');
@@ -539,14 +590,16 @@ try {
   await click('#cancel');
   await clickLabel('Обновить');
   await check(exists('#nav [aria-current="page"]'), 'updated application');
-  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage004-3") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
+  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage005-3") && !keys.includes("spiderkeeper-stage005-2") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
     'versioned cache cleanup');
 
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
   await send('Page.navigate', { url: url + '?offline=1#home' });
   await check(includes('Без сети'), 'offline shell navigation');
   await check(includes('Последние события') + ' && ' + includes('Линька завершена'), 'offline journal and data');
-  await click('.reminders .primary');
+  await check('document.querySelector(".hero img")?.naturalWidth === 512', 'offline custom cover');
+  await check(exists('.alert-card.available'), 'offline chosen food');
+  await click('.upcoming .task');
   await check('!' + includes('Проверить поилку'), 'offline completion from home');
   await go('care/1');
   await reopen();
@@ -573,6 +626,17 @@ try {
   await send('Page.navigate', { url: url + '#settings' });
   await check(exists('#nav [aria-current]'), 'fresh context startup');
   await importCopy(backup);
+  await go('home');
+  await check('document.querySelector(".hero img")?.naturalWidth === 512', 'custom cover restored');
+  assert(await evaluate(exists('html.large .available')));
+  await click('.camera');
+  await value('coverSource', '');
+  await submit();
+  assert(!(await evaluate(exists('.hero .media-slot'))));
+  await clickLabel('Выбрать корм');
+  await value('feedId', '');
+  await submit();
+  assert(!(await evaluate(exists('.available'))));
   await go('pets');
   assert.equal(await evaluate('document.querySelectorAll(".pet-card").length'), 3);
   await evaluate('[...document.querySelectorAll(".collection-card")].find(card => card.innerText.includes("Рыжик")).scrollIntoView({block:"center"})');

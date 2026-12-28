@@ -6,7 +6,7 @@ import { labels, ru } from './strings.js';
 const currencies = [['RUB', '₽ · RUB'], ['KZT', '₸ · KZT'], ['BYN', 'BYN'], ['EUR', '€ · EUR'], ['USD', '$ · USD'], ['UAH', '₴ · UAH']];
 const fields = { name: ru.name, size: 'Размер или группа', acquired: 'Дата приобретения',
   price: 'Стоимость покупки', location: 'Место содержания', note: ru.note };
-const names = ['Тараканы', 'Сверчки', 'Саранча'];
+const feedNames = ['Тараканы', 'Сверчки', 'Саранча', 'Мучной червь', 'Зофобас'];
 const integer = { type: 'number', min: '0', step: '1' };
 
 export const stockLabel = (row, counts) => row.name + (row.size ? ' · ' + row.size : '') + ' · ' + (counts.get(row.id) || 0) + ' шт.';
@@ -27,19 +27,29 @@ export function operation(api, kind, input, overrides) {
     note: input ? fieldText(input, 'note') : '', eventId: '', undoOf: '', ...overrides };
 }
 
-function editFeed(api, item) {
+export function foodChoices(field) {
+  const input = field.querySelector('input');
+  return h('div', { class: 'wide task-examples food-choices', role: 'group', 'aria-label': 'Виды корма' },
+    feedNames.map(title => button(title, () => { input.value = title; input.focus(); })));
+}
+
+export function editFeed(api, item, pin = false) {
   const { control, showForm, commit } = api;
   const id = item?.id || api.uid();
   const operationId = api.uid();
+  const name = control('name', fields.name, item?.name, { required: true, placeholder: 'Выберите ниже или введите свой корм' });
+  name.classList.add('wide');
   const entries = [
-    control('name', fields.name, item?.name, { required: true, list: 'feed-suggestions' }),
-    h('datalist', { id: 'feed-suggestions' }, names.map(name => h('option', { value: name }))),
+    name, foodChoices(name),
+    ...(!item ? [
+      control('initial', 'Начальный остаток, шт.', '', integer),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'pin', checked: pin }), 'На главную')
+    ] : []),
     control('size', fields.size, item?.size),
     control('acquired', fields.acquired, item?.acquired, { type: 'date' }),
     control('price', fields.price, item?.price ?? '', { type: 'number', min: '0', step: '0.01' }),
     control('currency', 'Валюта', item?.currency || 'RUB', { choices: currencies }),
     control('location', fields.location, item?.location),
-    ...(!item ? [control('initial', 'Начальный остаток, шт.', '', integer)] : []),
     control('note', fields.note, item?.note, { type: 'textarea' })
   ];
   showForm(item ? 'Изменить позицию корма' : 'Добавить корм', entries, async input => {
@@ -58,6 +68,7 @@ function editFeed(api, item) {
         return;
       }
       current.feeds.push(next);
+      if (input.has('pin')) current.settings.feedId = id;
       if (initial) postStock(current, operation(api, 'add', null, { id: operationId, feedId: id, delta: initial,
         note: 'Начальный остаток' }));
     });

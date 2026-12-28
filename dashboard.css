@@ -1,0 +1,199 @@
+/* Shared shell */
+:root { --gutter: max(16px, env(safe-area-inset-left), env(safe-area-inset-right)) }
+:root.large { font-size: 118% }
+body { overflow-wrap: anywhere }
+html { scroll-padding-bottom: calc(92px + var(--safe-bottom)) }
+.main > section, .stack { grid-template-columns: minmax(0, 1fr) }
+.brand { font-size: 1.14rem; letter-spacing: -.035em; gap: .55rem; min-height: 44px }
+.brand svg { width: 26px; height: 26px; color: var(--green) }
+.masthead { position: relative; z-index: 1 }
+.connection { margin-left: auto }
+.round { border-radius: 50%; width: 44px; height: 44px; padding: 0; background: #0b1410d9; border: 1px solid #ffffff20; position: relative; flex-shrink: 0 }
+.unread::after { content: ''; background: var(--error); border-radius: 50%; position: absolute; width: 8px; height: 8px; top: 8px; right: 9px }
+.icon.dots { stroke-width: 3.2 }
+.navigation .add { background: var(--green); color: var(--green-ink); margin-block: 4px }
+.menu { padding: 16px; width: min(94vw, 390px) }
+.menu .quiet { min-width: 44px; font-size: 1.5rem }
+.menu-row { width: 100%; padding: 14px 6px; justify-content: start; border-radius: 0; border-top-color: var(--line); background: transparent }
+.menu-row .icon { color: var(--green) }
+.menu > :nth-child(2) { margin: 10px 0 }
+dialog::backdrop { backdrop-filter: blur(4px) }
+#fields > .muted { grid-column: 1 / -1; font-size: .9rem }
+#dialog .dialog-actions { padding: .8rem 0 }
+#dialog .dialog-actions button { flex: 1 1 100px }
+#form-error { padding: .65rem; border-radius: 12px; background: #39221c }
+.page-head > div { min-width: 0; max-width: 100% }
+.page-head h1 { font-weight: 720; letter-spacing: -.045em }
+h2 { font-weight: 650; letter-spacing: -.03em }
+.day { background: var(--raised) }
+.day[aria-current] { color: var(--green); font-weight: 800 }
+.day[aria-pressed=true] { color: var(--green-ink) }
+.collection-card h2 a, .feed-tile h2 a, .pet-body h2 a { text-decoration: none; color: var(--text) }
+.pet-card, .panel { background: linear-gradient(120deg, #182520, #121d19) }
+.stat, .panel .panel { background: #101916 }
+.panel .stat { border-radius: 14px }
+.game-controls .icon { color: var(--green) }
+.section-links .icon { color: var(--green) }
+input:focus-visible, select:focus-visible, textarea:focus-visible { outline-color: var(--green) }
+@media (hover: hover) {
+  .alert-card:hover, .task:hover, .shortcut-grid button:hover { border-color: var(--green) }
+  .summary-links a:hover, .menu-row:hover { color: var(--green) }
+}
+
+/* Today */
+.hero, .cover-preview {
+  position: relative; isolation: isolate; overflow: hidden; min-height: 214px;
+  background: var(--bg) url('./assets/tropical.webp') right 42% / auto 128% no-repeat;
+  border-radius: 22px; display: flex; align-items: center; padding: 20px 28px;
+}
+.hero .media-slot, .cover-preview > img, .cover-preview .media-slot {
+  position: absolute; inset: 0 0 0 auto; width: min(73%, 650px); height: 100%; object-fit: cover; z-index: -2
+}
+.hero::before, .cover-preview::before {
+  content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg, #101c16 10%, #101c16ee 37%, transparent 76%),
+    linear-gradient(180deg, #09110e55, transparent 70%, #090f0e99);
+}
+.hero-copy p { margin: .25rem 0; color: #e1e9e4; font-weight: 520 }
+.hero-copy p::first-letter { text-transform: uppercase }
+.hero-copy .quiet, .plan .quiet, .warnings .quiet, .summary-links .quiet {
+  font-size: .9rem; padding: 0; flex-direction: row-reverse; gap: .3rem
+}
+.hero-copy .quiet svg, .plan .quiet svg, .warnings .quiet svg, .summary-links .quiet svg { width: 16px }
+.camera { position: absolute; bottom: 12px; right: 15px }
+.camera svg { width: 18px }
+.cover-preview > p { background: var(--bg); padding: 8px; border-radius: 8px }
+.cover-preview { min-height: 160px; background-position: 56% bottom; background-size: cover }
+.dashboard { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(310px, 1fr); align-items: start; gap: 24px }
+.dashboard .stack { gap: 18px }
+.dashboard h2 { font-size: 1.22rem }
+.plan .section-head { margin-bottom: 12px }
+.plan h2 { margin-right: auto }
+.progress {
+  display: grid; place-items: center; width: 54px; aspect-ratio: 1; border-radius: 50%;
+  background: conic-gradient(var(--green) var(--done), #2b3a31 0); font-weight: 700; font-size: 17px
+}
+.progress span { width: calc(100% - 10px); aspect-ratio: 1; border-radius: 50%; background: var(--bg); display: flex; justify-content: center; align-items: baseline; line-height: 44px }
+.progress small { font-size: .87em; font-weight: 600 }
+.progress.many { width: auto; aspect-ratio: auto; background: none }
+.progress.many span { width: auto; aspect-ratio: auto }
+.tasks { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px }
+.task {
+  background: linear-gradient(100deg,#192621,#151f1c); border: 1px solid var(--line); border-radius: 17px;
+  min-height: 64px; padding: 12px 14px; gap: 12px; font-weight: 550; line-height: 1.32; text-align: left
+}
+.task .box { flex-shrink: 0; width: 23px; height: 23px; border: 1.5px solid #97ada1; border-radius: 8px }
+.task-name { flex: 1; letter-spacing: -.015em; min-width: 0; font-size: 1.03rem }
+.task-name small { display: block; font-weight: 450; margin-top: .2rem }
+.task time { background: #a9f48414; color: var(--green); font-size: .92rem; font-weight: 650; padding: 6px 9px; border-radius: 9px }
+.task.late time, .task.late small { color: var(--amber) }
+.task.done { color: var(--muted) }
+.task.done .box { border-color: var(--green); color: var(--green) }
+.plan summary { display: flex; align-items: center; gap: .5rem; color: var(--muted); font-size: .92rem; font-weight: 580; padding: 8px 4px 4px }
+.plan summary::-webkit-details-marker { display: none }
+.plan summary svg:last-child { margin-left: auto; height: 17px; transform: rotate(90deg) }
+.plan [open] summary svg:last-child { transform: rotate(-90deg) }
+.fold summary svg:first-child { border: 1.5px solid; color: var(--green); border-radius: 50%; width: 18px; height: 18px; stroke-width: 2.5 }
+.alerts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+.alert-card {
+  display: grid; gap: 3px; grid-template-columns: auto 1fr; align-items: center; padding: 13px 14px;
+  border-radius: 17px; background: linear-gradient(122deg,#32211c,#241a17);
+  border: 1px solid #56332a; text-decoration: none; color: #ffa081; line-height: 1.3
+}
+.alert-card:only-child { grid-column: 1 / -1; grid-template-columns: auto 1fr auto; column-gap: .7rem }
+.alert-card:only-child svg { grid-row: 1 / 3 }
+.alert-card:only-child b { grid-column: 3; grid-row: 1 / 3; margin: 0 }
+.alert-card:only-child :is(strong,small) { grid-column: 2; margin: 0 }
+.alert-card.low { background: linear-gradient(122deg,#2c2618,#241f15); border-color: #4d3e21; color: var(--amber) }
+.alert-card.available { background: var(--panel); border-color: var(--line); color: var(--green) }
+.alert-card b { font-size: 1.38rem; font-weight: 650; letter-spacing: -.025em; text-align: right }
+.alert-card strong, .alert-card small { grid-column: 1 / -1 }
+.alert-card strong { color: var(--text); font-weight: 580; margin-top: .4rem }
+.alert-card small { color: #d7ceca }
+.shortcut-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; margin-top: 12px }
+.shortcut-grid :is(button, a) { flex-direction: column; min-width: 0; font-size: .86rem; padding: .6rem .1rem; font-weight: 580; min-height: 76px; background: var(--panel); border-color: var(--line); border-radius: 16px }
+.shortcut-grid svg, .summary-links svg { color: var(--green) }
+.shortcut-grid button:nth-child(2) svg { color: #8ed6f5 }
+.shortcut-grid button:last-child svg { color: var(--amber) }
+.summary-links { padding-block: .35rem }
+.summary-links a { display: flex; align-items: center; gap: .7rem; min-height: 49px; color: var(--text); text-decoration: none }
+.summary-links a + a { border-top: 1px solid var(--line) }
+.summary-links strong { margin-left: auto }
+.summary-links a svg:last-child { color: var(--muted); width: 16px }
+.home-terra { margin-top: .65rem }
+@media (max-width: 960px) { .dashboard { grid-template-columns: minmax(0, 1fr); gap: 18px } }
+@media (max-width: 800px) {
+  .navigation { gap: 0; padding-inline: max(3px, env(safe-area-inset-left)) max(3px, env(safe-area-inset-right)) }
+  .navigation [aria-current] { border-color: transparent; background: transparent }
+  .navigation .add { background: none; color: var(--muted); position: relative; margin: 0; justify-content: end }
+  .navigation .add svg { position: absolute; bottom: 23px; width: 51px; height: 51px; background: var(--green); color: var(--green-ink); border-radius: 18px; padding: 12px; box-shadow: 0 0 0 5px var(--bg) }
+  .navigation .add span { line-height: 1.15 }
+  .masthead { padding: calc(6px + env(safe-area-inset-top)) var(--gutter) 6px; gap: 6px }
+  .is-home .masthead { background: transparent; border: 0 }
+  .connection:not(.offline) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; padding: 0 }
+  #bell { margin-left: auto }
+  .main { padding: 16px var(--gutter) calc(96px + var(--safe-bottom)) }
+  .is-home .main { padding-top: 0 }
+  .hero { border-radius: 0; min-height: 180px; margin: -56px calc(-1 * var(--gutter)) -12px; padding: 62px calc(var(--gutter) + 4px) 2px; background-position: 56% bottom; background-size: auto max(100%, 37vw) }
+  .main:has(.update-banner, #storage-error:not([hidden])) .hero { margin-top: 0; padding-top: 10px }
+  .hero::before, .cover-preview::before {
+    background: linear-gradient(180deg,#090f0e 0%,#09110e82 21%,transparent 53%,#090f0e0a 74%,#090f0e 100%),
+      linear-gradient(90deg,#090f0e 0%,#090f0ee8 30%,#090f0e55 52%,transparent 73%)
+  }
+  .hero-copy h1 { font-size: clamp(2.15rem, 10.4vw, 2.7rem) }
+  .hero-copy p { margin: 3px 0 0; font-size: .98rem }
+  .hero .camera { right: var(--gutter); bottom: 10px }
+  .dashboard .stack { gap: 14px }
+  .dashboard .stack + .stack { gap: 24px }
+  .shortcut-grid :is(button, a) { min-height: 72px }
+  .task { min-height: 61px }
+  .plan .quiet, .warnings .quiet, .summary-links .quiet { font-size: .86rem }
+  .connection { font-size: .68rem }
+  .menu { margin: auto auto max(10px, env(safe-area-inset-bottom)) }
+  #status { bottom: calc(78px + var(--safe-bottom)) }
+}
+@media (max-width: 370px) {
+  :root { --gutter: max(12px, env(safe-area-inset-left), env(safe-area-inset-right)) }
+  .hero { background-position: 53% bottom }
+  .dashboard h2 { font-size: 1.06rem }
+  .plan .quiet, .warnings .quiet, .summary-links .quiet, .shortcut-grid :is(button, a) { font-size: .78rem }
+  .task { padding-inline: 10px; gap: 8px }
+  .task-name { font-size: .95rem }
+  .alert-card { padding: 10px }
+  .brand { font-size: 1rem }
+}
+@media (max-width: 430px) {
+  .large .alerts { grid-template-columns: 1fr }
+  .large .hero-copy h1 { font-size: 2rem }
+  .large .navigation :is(a, button) { font-size: .63rem }
+  .large .brand { font-size: 1rem }
+  .large .connection { font-size: .56rem }
+}
+
+.collection-links { margin: 0 }
+.collection-links .button { min-height: 64px }
+.collection-card .actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem }
+.collection-card .actions > * { font-size: .82rem; padding: .45rem .18rem }
+.compact .collection-card .actions { display: flex }
+.compact .collection-card .actions > * { padding-inline: .5rem }
+.pet-details:empty { display: none }
+.food-choices { margin-top: -.25rem }
+.food-choices button { min-height: 44px }
+#form select { width: 100% }
+.fields .check { align-self: center }
+#form .form-subgroup .check { grid-column: 1 / -1 }
+@media (max-width: 430px) {
+  .collection-links .button { font-size: .785rem }
+  .large .collection-links, .large .shortcut-grid { grid-template-columns: 1fr }
+  .large .shortcut-grid :is(button, a) { flex-direction: row; font-size: .94rem; min-height: 48px }
+  .pet-body { padding: 14px }
+  .large .collection-card .actions { grid-template-columns: 1fr }
+  .large .section-head { row-gap: 0 }
+  .section-links { display: grid; grid-template-columns: 1fr 1fr }
+  .section-links .button { padding-inline: .35rem; font-size: .83rem }
+}
+@media (max-width: 365px) {
+  .collection-links .button { font-size: .72rem }
+  .collection-card .actions > * { font-size: .77rem }
+  .large .section-links { grid-template-columns: 1fr }
+}
