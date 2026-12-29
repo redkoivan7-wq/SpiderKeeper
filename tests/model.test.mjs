@@ -202,3 +202,25 @@ test('invalid or ambiguous schedules are rejected before import', () => {
       ...baseline(), reminders: [row], photos: [] })), /интервал/);
   }
 });
+
+test('cover and selected feed follow photo and lot remapping and reject broken backup references', () => {
+  const local = baseline();
+  const incoming = baseline();
+  local.feeds.push(feed);
+  incoming.feeds.push({ ...feed, name: 'Тараканы' });
+  incoming.settings = { ...incoming.settings, feedId: feed.id, coverId: 'original', largeText: true };
+  const photos = new Map([['original', 'photo-hash']]);
+  const settings = mergeCollections(local, incoming, photos);
+  assert.equal(settings.feedId, local.feeds[1].id);
+  assert.equal(settings.coverId, 'photo-hash');
+  assert.equal(settings.largeText, true);
+  assert.deepEqual(mergeCollections(local, incoming, photos), settings);
+  local.settings = settings;
+  validate(local, new Map([['photo-hash', true]]));
+  assert.throws(() => validate(local, new Map()), /фотографии/);
+  local.settings.feedId = 'missing';
+  assert.throws(() => validate(local), /настройки/);
+  local.settings.feedId = '';
+  local.settings.largeText = 'no';
+  assert.throws(() => validate(local), /настройки/);
+});

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
-  <meta name="theme-color" content="#111512">
+  <meta name="theme-color" content="#090f0e">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="SpiderKeeper">
@@ -11,8 +11,10 @@
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icons/icon-192.png">
   <link rel="apple-touch-icon" sizes="180x180" href="./icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="./assets/onest.css">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./collection.css">
+  <link rel="stylesheet" href="./dashboard.css">
   <title>SpiderKeeper</title>
   <script type="module" src="./app.js"></script>
 </head>
@@ -20,10 +22,10 @@
   <a class="skip" href="#content">К содержимому</a>
   <header class="masthead">
     <a class="brand" href="#home">
-      <img src="./icons/icon-192.png" width="38" height="38" alt="">
-      <span>SpiderKeeper<small>Дневник пауков-птицеедов</small></span>
+      SpiderKeeper
     </a>
-    <div id="connection" class="connection"></div>
+    <div id="connection" class="connection" role="status"></div>
+    <button id="bell" class="round" type="button" aria-label="Уведомления"></button>
   </header>
   <nav id="nav" class="navigation" aria-label="Основная навигация"></nav>
   <main id="content" class="main" tabindex="-1">

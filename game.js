@@ -60,11 +60,11 @@ function frond(ctx, x, y, length, angle) {
   ctx.restore();
 }
 
-function ground(ctx, width, height, hero = false) {
+function ground(ctx, width, height) {
   const rand = seeded(2461);
   const bg = ctx.createRadialGradient(width * .65, height * .38, 6, width * .58, height * .56, width * .74);
-  bg.addColorStop(0, hero ? '#4b4b35' : '#725236');
-  bg.addColorStop(.38, hero ? '#353b2a' : '#584331');
+  bg.addColorStop(0, '#394c32');
+  bg.addColorStop(.38, '#273c2c');
   bg.addColorStop(1, '#141d16');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
@@ -77,12 +77,12 @@ function ground(ctx, width, height, hero = false) {
   for (let i = 0; i < 46; i++) {
     const x = rand() * width;
     const y = rand() * height;
-    if (hero ? x < width * .42 : x > 134 && x < width - 116 && y > 67 && y < height - 71) continue;
+    if (x > 134 && x < width - 116 && y > 67 && y < height - 71) continue;
     const size = 8 + rand() * 25;
     ellipse(ctx, x, y + 3, size, size / 3, '#14170f66', i);
     leaf(ctx, x, y, size * 2, i, ['#56633a', '#8a693b', '#4b5134', '#745039'][i % 4]);
   }
-  if (!hero) {
+  {
     ctx.save();
     ctx.translate(73, 76);
     ctx.rotate(-.43);
@@ -110,8 +110,8 @@ function ground(ctx, width, height, hero = false) {
   }
   frond(ctx, width * .93, height * .97, 150, -2.6);
   frond(ctx, width * .96, height * .98, 117, -1.65);
-  frond(ctx, hero ? width * .86 : 70, hero ? 29 : height * .97, 130, hero ? 2.63 : -1.35);
-  frond(ctx, hero ? width * .88 : 73, hero ? 32 : height * .99, 123, hero ? .88 : -.4);
+  frond(ctx, 70, height * .97, 130, -1.35);
+  frond(ctx, 73, height * .99, 123, -.4);
 }
 
 function drawSpider(ctx, spider, phase, scale = 1) {
@@ -174,23 +174,6 @@ function drawSpider(ctx, spider, phase, scale = 1) {
   ellipse(ctx, 15, -3, 2.2, 1.8, '#d7aa69');
   ellipse(ctx, 15, 3, 2.2, 1.8, '#d7aa69');
   ctx.restore();
-}
-
-export function paintHero(canvas) {
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ground(ctx, canvas.width, canvas.height, true);
-  ctx.save();
-  ctx.translate(471, 192);
-  ctx.strokeStyle = '#e0cf9321';
-  ctx.lineWidth = 1;
-  for (const r of [112, 137, 161]) {
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  ctx.restore();
-  drawSpider(ctx, { x: 471, y: 192, angle: -1 }, 0, 4.1);
 }
 
 function spawn(spider) {

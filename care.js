@@ -2,7 +2,7 @@ import { eventLabel, eventTypes, h, localStamp, muted } from './ui.js';
 import { albumRow, fieldText } from './collection.js';
 import { amount, clock, day, postStock, same, stockCounts } from './model.js';
 import { photoOptions, preparePhoto, storeMedia } from './media.js';
-import { operation, stockLabel } from './feed.js';
+import { foodChoices, operation, stockLabel } from './feed.js';
 import { labels, ru, signs } from './strings.js';
 
 export function eventEditor(data, api, petId, type = ru.feeding, date, old) {
@@ -24,8 +24,11 @@ export function eventEditor(data, api, petId, type = ru.feeding, date, old) {
   const dateField = control('date', ru.date, old?.date || date || now.slice(0, 10), { type: 'date', required: true });
   const timeField = control('time', ru.time, old ? old.time : now.slice(11), { type: 'time' });
   const detail = control('detail', 'Корм', old?.detail || '');
-  const pick = control('feed', 'Позиция корма', '', { choices: [['', 'Ввести вручную'],
-    ...data.feeds.map(feed => [feed.id, stockLabel(feed, stockCounts(data))])] });
+  const suggestions = foodChoices(detail);
+  const counts = stockCounts(data);
+  const pick = control('feed', 'Выберите корм', data.settings.feedId || '', { choices: [['', 'Указать другой корм'],
+    ...data.feeds.map(feed => [feed.id, stockLabel(feed, counts)])] });
+  pick.classList.add('wide');
   const debit = h('label', { class: 'check' }, h('input', { type: 'checkbox', name: 'debit' }), 'Списать из запаса');
   const units = control('count', 'Списать, шт.', '1', { type: 'number', min: '1', step: '1' });
   const debitHelp = muted('Списание доступно для нового кормления за сегодня.');
@@ -78,24 +81,31 @@ export function eventEditor(data, api, petId, type = ru.feeding, date, old) {
     detail.querySelector('span').textContent = temp ? ru.temperature : rh ? 'Влажность, %' : 'Корм';
     detail.hidden = !food && !temp && !rh;
     toggleGroup(stock, !food || Boolean(old) || !data.feeds.length);
+    const fromStock = !stock.hidden && Boolean(feedInput.value);
+    if (fromStock) detail.hidden = true;
+    text.disabled = detail.hidden;
+    suggestions.hidden = !food || fromStock;
+    text.placeholder = food ? 'Свой вариант или выберите ниже' : '';
+    detail.classList.toggle('wide', food);
     const allowDebit = !stock.hidden && typ === ru.feeding && Boolean(feedInput.value) && dateInput.value === now.slice(0, 10);
     checkbox.disabled = !allowDebit;
     if (!allowDebit) checkbox.checked = false;
-    debit.hidden = typ !== ru.feeding;
     toggleGroup(units, !checkbox.checked);
     units.querySelector('input').required = checkbox.checked;
-    debitHelp.hidden = typ !== ru.feeding;
+    debitHelp.hidden = typ !== ru.feeding || allowDebit || !feedInput.value;
+    debit.hidden = !allowDebit;
     toggleGroup(molting, typ !== ru.molt);
     toggleGroup(premolt, typ !== ru.premolt);
     timeInput.required = typ !== ru.molt && !old;
   }
   typeInput.addEventListener('change', () => { text.value = ''; configure(); });
+  feedInput.addEventListener('change', () => { checkbox.checked = false; });
   for (const input of [feedInput, checkbox, dateInput]) input.addEventListener('change', configure);
   petInput.addEventListener('change', () => { albumOptions(); configure(); });
   albumOptions();
   configure();
   showForm(old ? 'Изменить запись ухода' : 'Записать уход', [
-    petSelect, kind, dateField, timeField, detail, stock, molting, premolt,
+    petSelect, kind, dateField, timeField, stock, detail, suggestions, molting, premolt,
     control('note', ru.note, old?.note || '', { type: 'textarea' })
   ], async input => {
     const typed = fieldText(input, 'type');
@@ -107,7 +117,7 @@ export function eventEditor(data, api, petId, type = ru.feeding, date, old) {
     const debitCount = useStock ? amount(input.get('count'), 1, Number.MAX_SAFE_INTEGER, true) : null;
     if (useStock && debitCount === null) throw new Error('Укажите количество для списания.');
     let description = detail.hidden ? '' : fieldText(input, 'detail');
-    if (feed && !description) description = feed.name;
+    if (feed && !description) description = [feed.name, feed.size].filter(Boolean).join(' · ');
     if (typed === ru.feeding && !description) throw new Error('Укажите корм.');
     if (typed === 'Температура' || typed === 'Влажность') {
       const rh = typed === 'Влажность';

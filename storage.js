@@ -293,10 +293,12 @@ export async function storeBackup(journal, backup) {
     keys.set(id, await photoKey(blob));
   }
   return journal.change((current, photoStore) => {
-    mergeCollections(current, backup.data, keys);
-    if (backup.modern) current.settings = { ...current.settings, ...backup.data.settings };
+    const previousCover = current.settings.coverId;
+    const settings = mergeCollections(current, backup.data, keys);
+    if (backup.modern) current.settings = { ...current.settings, ...settings };
     current.gameRecord = Math.max(current.gameRecord || 0, backup.record, backup.data.gameRecord || 0);
     const referenced = photoKeys(current);
+    if (previousCover && !referenced.has(previousCover)) photoStore.delete(previousCover);
     for (const [id, blob] of backup.photos) {
       if (referenced.has(keys.get(id))) photoStore.put(blob, keys.get(id));
     }

@@ -5,6 +5,7 @@ import { extname } from 'node:path';
 
 const types = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.woff2': 'font/woff2', '.webp': 'image/webp',
   '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json'
 };
 
@@ -13,7 +14,7 @@ export async function serve(port = 8000, transform = (_, body) => body) {
     const path = new URL(req.url, 'http://localhost').pathname;
     const relative = path === '/SpiderKeeper/' ? 'index.html' : path.slice('/SpiderKeeper/'.length);
     const type = types[extname(relative)];
-    if (!path.startsWith('/SpiderKeeper/') || !/^(?:icons\/)?[a-z0-9._-]+$/.test(relative) || !type) {
+    if (!path.startsWith('/SpiderKeeper/') || !/^(?:(?:icons|assets)\/)?[a-z0-9._-]+$/.test(relative) || !type) {
       res.writeHead(404).end();
       return;
     }

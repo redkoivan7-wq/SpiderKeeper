@@ -1,6 +1,8 @@
 import { LEGACY_KEY, createBackup, openJournal, parseBackup, readLegacy, storeBackup, uid } from './storage.js';
-import { button, careView, displayDate, empty, h, heading, homeView, icon, link, localStamp, muted, sections } from './ui.js';
-import { mountGame, paintHero } from './game.js';
+import { button, careView, displayDate, empty, h, heading, icon, link, localStamp, muted, sections } from './ui.js';
+import { homeView, alertCards, attention } from './dashboard.js';
+import { chooseCover, chooseFeed } from './appearance.js';
+import { mountGame } from './game.js';
 import { setupPwa } from './pwa.js';
 import { setupNotifications } from './push.js';
 import { changeReminder, clock, day, isDate, migrate, reminderDate, reschedule, toggleReminder } from './model.js';
@@ -9,7 +11,7 @@ import { collectionView, comparisonView, editPet, passportView, pathFor } from '
 import { analyticsView, environmentPanel, growthPanel, terrariumStats } from './analytics.js';
 import { eventEditor } from './care.js';
 import { feedView } from './feed.js';
-import { assign, environmentAlerts, environmentSummary, measurement, terrariaView, terrariumView } from './terraria.js';
+import { assign, measurement, terrariaView, terrariumView } from './terraria.js';
 import { ru } from './strings.js';
 
 const $ = id => document.getElementById(id);
@@ -31,6 +33,38 @@ let readingVersion = 0;
 let record = readRecord();
 let statusTimer;
 const scopes = new Set();
+const menu = h('dialog', { class: 'menu', 'aria-labelledby': 'menu-title' });
+document.body.append(menu);
+function showMenu(title, entries) {
+  const close = button('×', () => menu.close(), 'quiet');
+  close.setAttribute('aria-label', 'Закрыть');
+  menu.replaceChildren(h('div', { class: 'section-head' }, h('h2', { id: 'menu-title' }, title), close), ...entries);
+  menu.showModal();
+}
+function addMenu() {
+  const action = (title, symbol, fn) => button(title, () => { menu.close(); fn(); }, 'menu-row', symbol);
+  showMenu('Добавить', [
+    action('Кормление', 'feed', () => addEvent(undefined, ru.feeding)),
+    action('Замена воды', 'water', () => addEvent(undefined, 'Вода')),
+    action(ru.molt, 'molt', () => addEvent(undefined, ru.molt)),
+    action('Замер', 'gauge', actions.measure),
+    action('Другая запись', 'journal', addEvent),
+    action('Напоминание', 'bell', actions.addReminder),
+    action('Паука', 'spider', actions.addPet)
+  ]);
+}
+menu.addEventListener('click', event => { if (event.target.closest('a')) menu.close(); });
+$('bell').append(icon('bell'));
+$('bell').addEventListener('click', () => {
+  const warnings = attention(data).filter(card => card.kind !== 'available');
+  showMenu('Уведомления', [
+    muted($('connection').textContent),
+    warnings.length ? alertCards(warnings) : muted('Нет предупреждений о запасах и замерах.'),
+    link('Календарь ухода', 'care', 'menu-row', 'calendar'),
+    link('Настроить уведомления', 'settings', 'menu-row', 'settings')
+  ]);
+});
+document.querySelector('.brand').prepend(icon('spider'));
 
 function readRecord() {
   try {
@@ -51,7 +85,7 @@ function notice(message) {
 }
 const pwa = setupPwa({
   connection: $('connection'), update: $('update'), notice,
-  canReload: () => !busy && !dialog.open
+  canReload: () => !busy && !dialog.open && !menu.open
 });
 pwa.installAvailable.addEventListener('change', () => { if (route === 'settings') render(); });
 const notifications = setupNotifications({
@@ -61,6 +95,7 @@ const notifications = setupNotifications({
 let pendingRoute;
 navigator.serviceWorker?.addEventListener('message', ({ data }) => {
   if (data?.type !== 'OPEN_REMINDER') return;
+  if (menu.open) menu.close();
   if (dialog.open || busy) pendingRoute = data.route;
   else openReminder(data.route);
 });
@@ -101,6 +136,12 @@ function makeAPI() {
   let media;
   return {
     control, showForm, commit, write, notice, uid, readFile, newMediaScope,
+    petCreated(id) {
+      const { query, sex, maturity, species, availability } = collectionFilters;
+      if (route !== 'pets' || query || sex || maturity || species || availability !== 'active') {
+        location.hash = pathFor('pets', id);
+      }
+    },
     picture: (...args) => { media ??= newMediaScope(); return media.picture(...args); },
     addEvent, editEvent, addPet: () => editPet(makeAPI()),
     move: pet => assign(data, makeAPI(), pet)
@@ -114,7 +155,13 @@ function render() {
   for (const scope of scopes) scope.dispose();
   const { area, id, page } = routeParts(route);
   const active = area === 'terraria' || area === 'feeds' || (area === 'analytics' && id) ? 'pets'
-    : area === 'analytics' ? 'home' : area;
+    : area === 'analytics' ? 'home' : area === 'game' ? 'settings' : area;
+  document.body.classList.toggle('is-home', area === 'home');
+  document.documentElement.classList.toggle('large', !!data.settings.largeText);
+  const cards = attention(data);
+  const warnings = cards.filter(card => card.kind !== 'available').length;
+  $('bell').classList.toggle('unread', warnings > 0);
+  $('bell').setAttribute('aria-label', 'Уведомления. Предупреждений — ' + warnings);
   document.documentElement.classList.toggle('reduce-motion', !data.settings.motion);
   for (const anchor of $('nav').children) {
     if (anchor.hash === '#' + active) anchor.setAttribute('aria-current', 'page');
@@ -132,18 +179,9 @@ function render() {
         record, saveRecord, motion: data.settings.motion && !matchMedia('(prefers-reduced-motion: reduce)').matches, notice
       });
       return;
-    case 'home': {
-      const reading = data.terraria.length ? h('div', { class: 'home-terra' }, data.terraria.slice(0, 3).map(item =>
-        h('article', { class: 'stat' }, link(item.name, pathFor('terraria', item.id), 'quiet'), environmentSummary(data, item))))
-        : empty('Добавьте террариум, чтобы видеть его параметры.');
-      const alerts = data.terraria.flatMap(item => {
-        const warnings = environmentAlerts(data, item);
-        return warnings.length ? [link(item.name + ' · ' + warnings.join(' · '), pathFor('terraria', item.id), 'warning-link', 'arrow')] : [];
-      });
-      screen.append(...homeView(data, actions, reading, alerts));
-      paintHero(screen.querySelector('.hero-art'));
+    case 'home':
+      screen.append(...homeView(data, actions, api, cards));
       return;
-    }
     case 'pets':
       screen.append(...(!id ? collectionView(data, api, collectionFilters) : !pet ? unavailable('pets')
         : page === 'compare' ? comparisonView(data, pet, api) : passportView(data, pet, api, growthPanel(data, pet, api))));
@@ -162,6 +200,8 @@ function navigate() {
   if (route && location.hash === '#content') return;
   const next = currentRoute();
   if (next === route) return;
+  if (menu.open) menu.close();
+  actions.completedOpen = actions.nextOpen = undefined;
   route = next;
   const parts = routeParts(next);
   if (parts.area === 'care') {
@@ -221,6 +261,7 @@ function showForm(title, inputs, submit, label = 'Сохранить') {
   if (!journal) return notice('Локальное хранилище недоступно. Проверьте настройки браузера и обновите страницу.');
   $('dialog-title').textContent = title;
   $('fields').replaceChildren(...inputs);
+  dialog.scrollTop = 0;
   $('form-error').hidden = true;
   $('submit').textContent = label;
   saveForm = submit;
@@ -322,7 +363,13 @@ function editReminder(item) {
   });
 }
 
+screen.addEventListener('toggle', event => {
+  if (event.target.matches('.fold')) actions.completedOpen = event.target.open;
+  if (event.target.matches('.upcoming')) actions.nextOpen = event.target.open;
+}, true);
 const actions = {
+  cover: () => { if (journal) chooseCover(data, makeAPI()); else notice('Хранилище недоступно.'); },
+  feed: () => chooseFeed(data, makeAPI()),
   addEvent, editEvent, editReminder, addReminder: () => editReminder(),
   addPet: () => editPet(makeAPI()),
   measure: () => measurement(data, makeAPI()),
@@ -330,6 +377,10 @@ const actions = {
     try {
       await commit(current => toggleReminder(current.reminders, item));
       render();
+      if (route === 'home') {
+        (screen.querySelector('.tasks .task:not(.done)') || screen.querySelector('.fold summary') ||
+          screen.querySelector('.plan a'))?.focus({ preventScroll: true });
+      }
       notice((item.done ? 'Возвращено в план · ' : 'Выполнено · ') + displayDate(item.date));
     } catch (error) { notice(errorMessage(error)); }
   },
@@ -370,6 +421,7 @@ form.addEventListener('submit', async event => {
   } catch (error) {
     $('form-error').textContent = errorMessage(error);
     $('form-error').hidden = false;
+    $('form-error').scrollIntoView({ block: 'center' });
   } finally {
     busy = false;
     $('submit').disabled = false;
@@ -443,25 +495,33 @@ function settingsView() {
           download(raw, 'SpiderKeeper-v1-recovery.json');
         } catch (error) { notice(errorMessage(error)); }
       })));
-  const motion = h('input', { type: 'checkbox', checked: data.settings.motion, disabled: !journal });
-  motion.addEventListener('change', async () => {
-    try {
-      motion.disabled = true;
-      const enabled = motion.checked;
-      await commit(current => { current.settings.motion = enabled; });
-      render();
-      screen.querySelector('input[type="checkbox"]')?.focus();
-    } catch (error) {
-      motion.checked = data.settings.motion;
-      motion.disabled = false;
-      notice(errorMessage(error));
-    }
-  });
+  function toggle(key, label) {
+    const input = h('input', { type: 'checkbox', id: key, checked: data.settings[key], disabled: !journal });
+    input.addEventListener('change', async () => {
+      try {
+        input.disabled = true;
+        await commit(current => { current.settings[key] = input.checked; });
+        render();
+        $(key)?.focus({ preventScroll: true });
+      } catch (error) {
+        input.checked = !!data.settings[key];
+        input.disabled = false;
+        notice(errorMessage(error));
+      }
+    });
+    return h('label', { class: 'check' }, input, label);
+  }
+  const appearance = h('section', { class: 'panel' }, h('h2', {}, 'Внешний вид'),
+    h('div', { class: 'actions' }, button('Фото в шапке', actions.cover, 'secondary', 'camera'),
+      button(data.feeds.length ? 'Выбрать корм' : 'Добавить корм', actions.feed, 'secondary', 'feed')),
+    toggle('largeText', 'Крупный текст'), toggle('motion', 'Анимации и эффекты игры'));
   return [
-    heading('Настройки', 'SpiderKeeper 0.4'),
-    h('div', { class: 'two-up' }, notifications.view(data.reminders), backup),
-    h('div', { class: 'two-up' }, install, h('section', { class: 'panel' }, h('h2', {}, 'Внешний вид'),
-      h('label', { class: 'check' }, motion, 'Анимации и эффекты игры')))
+    heading('Настройки', 'SpiderKeeper 0.5'),
+    h('div', { class: 'actions section-links' }, link(ru.feeds, 'feeds', 'secondary', 'feed'),
+      link(ru.terraria, 'terraria', 'secondary', 'home'), link(ru.analytics, 'analytics', 'secondary', 'journal'),
+      link('Охота паука', 'game', 'secondary', 'game')),
+    h('div', { class: 'two-up' }, appearance, notifications.view(data.reminders)),
+    h('div', { class: 'two-up' }, backup, install)
   ];
 }
 
@@ -476,13 +536,15 @@ async function start() {
     storageError.textContent = 'Не удалось открыть хранилище для записи. ' + errorMessage(error);
     storageError.hidden = false;
   }
-  $('nav').replaceChildren(...Object.entries(sections).map(([id, [label, symbol]]) =>
-    h('a', { href: '#' + id }, icon(symbol), h('span', {}, label))));
+  const tab = (id, label, symbol) => h('a', { href: '#' + id }, icon(symbol), h('span', {}, label));
+  $('nav').replaceChildren(tab('home', 'Главная', 'home'), tab('pets', 'Пауки', 'spider'),
+    button(h('span', {}, 'Добавить'), addMenu, 'add', 'plus'),
+    tab('care', 'Календарь', 'calendar'), tab('settings', 'Ещё', 'more'));
   navigate();
   window.addEventListener('hashchange', navigate);
   let minute = localStamp();
   setInterval(() => {
-    if (busy || dialog.open || localStamp() === minute) return;
+    if (busy || dialog.open || menu.open || localStamp() === minute) return;
     minute = localStamp();
     if (route === 'home' || routeParts(route).area === 'care') render();
   }, 15000);
