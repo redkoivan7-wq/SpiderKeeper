@@ -180,6 +180,42 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline-colo
 .pet-details:empty { display: none }
 .food-choices { margin-top: -.25rem }
 .food-choices button { min-height: 44px }
+.pet-actions button { flex: 1; white-space: nowrap }
+.task > .icon { color: var(--green) }
+.care-status { display: grid; gap: .18rem; justify-items: start; min-width: 0 }
+.recent-care, .plan-link { display: flex; align-items: center; gap: .45rem; color: var(--green); font-size: .91rem; font-weight: 550 }
+.plan-link { text-align: left; padding: .45rem .65rem; border-radius: 12px; background: #22372b }
+.care-status .watch { color: var(--amber) }
+.care-status .icon { width: 18px; height: 18px }
+.batch-pets { min-width: 0 }
+.batch-kind { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px }
+.batch-kind button { padding: .5rem .2rem; font-size: .9rem; gap: .35rem }
+.batch-kind [aria-pressed=true] { background: var(--green); color: var(--green-ink) }
+.batch-details summary { font-size: .9rem }
+.batch-details summary svg:last-child { margin-left: auto }
+#fields:has(.batch-pets) { gap: .55rem }
+#fields:has(.batch-pets) .form-subgroup { gap: .28rem }
+#fields:has(.batch-pets) .form-subgroup:has(.debit-total:not([hidden])) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) }
+#fields:has(.batch-pets) .debit-total { grid-column: auto; align-self: end; text-align: center; font-size: .9rem; font-weight: 550 }
+.pet-checks { max-height: 29dvh; overflow: auto; padding: 0 .8rem; background: var(--bg); border: 1px solid var(--line); border-radius: 14px }
+.pet-checks .check { gap: .75rem; min-height: 50px; padding-block: .38rem }
+.pet-checks .check + .check { border-top: 1px solid var(--line) }
+.pet-checks .check span { font-size: 1rem; color: var(--text); font-weight: 530 }
+.pet-checks .check small { display: block; font-weight: 450; color: var(--amber) }
+.pet-checks .check:has(:checked) span, .debit-total, .interval-fields small { color: var(--green) }
+.interval-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem }
+.meal-plan .check { line-height: 1.35 }
+.fields .meal-plan { padding-block: .45rem }
+#dialog:has(.batch-pets) #submit { flex: 3 1 145px }
+@media(max-width: 430px) {
+  .pet-actions { width: 100%; gap: .42rem }
+  .pet-actions button { padding-inline: .3rem; font-size: .84rem; gap: .3rem }
+  .pet-actions button svg { width: 18px }
+  .large .pet-actions button { flex-basis: 100% }
+  .large .interval-fields { grid-template-columns: minmax(0, 1fr) }
+}
+@media(max-width: 365px) { .interval-fields { grid-template-columns: minmax(0, 1fr) } }
+@media(max-width: 350px) { .pet-actions button { flex-basis: 100% } }
 #form select { width: 100% }
 .fields .check { align-self: center }
 #form .form-subgroup .check { grid-column: 1 / -1 }

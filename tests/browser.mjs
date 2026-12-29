@@ -67,7 +67,7 @@ const exists = selector => 'Boolean(document.querySelector(' + text(selector) + 
 const click = selector => evaluate('document.querySelector(' + text(selector) + ').click()');
 const clickLabel = label => evaluate(
   "[...document.querySelectorAll('button,a')].find(el => el.textContent.trim() === " + text(label) + ').click()');
-const includes = value => 'document.body.innerText.includes(' + text(value) + ')';
+const includes = value => 'Boolean(document.body?.innerText.includes(' + text(value) + '))';
 const value = (name, value) => evaluate('(() => { const el = document.querySelector(' +
   text('#form [name="' + name + '"]') + '); el.value = ' + text(value) +
   "; el.dispatchEvent(new Event('change', {bubbles:true})); })()");
@@ -578,6 +578,7 @@ try {
   await evaluate('caches.open("spiderkeeper-stage002-1").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage003-1").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage004-2").then(() => true)');
+  await evaluate('caches.open("spiderkeeper-stage005-3").then(() => true)');
   workerVersion = '4';
   await go('settings');
   await clickLabel('Проверить обновления');
@@ -590,7 +591,7 @@ try {
   await click('#cancel');
   await clickLabel('Обновить');
   await check(exists('#nav [aria-current="page"]'), 'updated application');
-  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage005-4") && !keys.includes("spiderkeeper-stage005-3") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
+  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage006-4") && !keys.includes("spiderkeeper-stage006-3") && !keys.includes("spiderkeeper-stage005-3") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
     'versioned cache cleanup');
 
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
@@ -789,6 +790,77 @@ try {
   assert.equal(updated.species, 'Птицеед');
   assert.equal(updated.name, minimal.name);
   assert.equal(updated.history.length, 2);
+
+  const journalData = () => evaluate('import("./storage.js").then(m=>m.openJournal()).then(j=>j.read())');
+  await clickLabel('Кормление');
+  await value('detail', 'Саранча');
+  await click('[name=scheduleMeal]');
+  await value('feedingDays', '3');
+  await value('feedingTime', '13:15');
+  await submit();
+  assert.equal((await journalData()).reminders[0].date, next);
+  await check(includes('Поел · сегодня'), 'meal status');
+  await click('.plan-link');
+  await value('feedingDays', '5');
+  await submit();
+  assert.equal((await journalData()).reminders[0].feedingDays, 5);
+  await go('home');
+  await click('.upcoming .task');
+  assert.equal(await evaluate('document.querySelector("[name=petId]").value'), minimal.id);
+  await value('type', 'Отказ от корма');
+  await submit();
+  assert.equal((await journalData()).reminders.length, 1);
+  await go('pets');
+  await check(includes('Отказ от корма'), 'refusal visible');
+  await clickLabel('Добавить паука');
+  await value('name', 'Паук №2');
+  await submit();
+  await go('feeds');
+  await clickLabel('Добавить корм');
+  await value('name', 'Саранча');
+  await value('initial', '3');
+  await submit();
+  const batchFeed = (await journalData()).feeds[0].id;
+  await go('pets');
+  await clickLabel('Массовый уход');
+  await click('#submit');
+  await check(includes('Выберите хотя бы одного питомца'), 'block empty selection');
+  await click('.batch-pets button');
+  await click('.batch-kind button:last-child');
+  await value('feed', batchFeed);
+  await click('[name=debit]');
+  await value('count', '2');
+  await evaluate('document.querySelector("[name=count]").dispatchEvent(new Event("input",{bubbles:true}))');
+  await check(includes('Всего к списанию · 4 шт.'), 'aggregate debit preview');
+  const beforeBatch = await journalData();
+  await click('#submit');
+  await check(includes('На складе недостаточно'), 'reject whole batch');
+  assert.deepEqual(await journalData(), beforeBatch);
+  await value('count', '1');
+  await submit();
+  const batch = await journalData();
+  assert.equal(batch.events.length, beforeBatch.events.length + 2);
+  assert.equal(new Set(batch.events.slice(-2).map(row => row.petId)).size, 2);
+  assert.deepEqual(batch.stock.slice(-2).map(row => row.eventId), batch.events.slice(-2).map(row => row.id));
+  assert.equal(batch.stock.reduce((sum, row) => sum + row.delta, 0), 1);
+  assert.equal(batch.reminders.length, 1);
+  assert.equal(batch.reminders[0].feedingDays, 5);
+  assert.equal(batch.reminders[0].time, '13:15');
+  await click('#nav .add');
+  await evaluate('[...document.querySelectorAll(".menu .menu-row")].find(el=>el.textContent==="Массовый уход").click()');
+  await click('.batch-pets button');
+  await click('.batch-pets [name=batchPet]');
+  await submit();
+  await reopen();
+  const water = await journalData();
+  assert.equal(water.events.length, batch.events.length + 1);
+  assert.equal(water.events.at(-1).type, 'Вода');
+  assert.deepEqual(water.stock, batch.stock);
+  assert.deepEqual(water.reminders, batch.reminders);
+  await click('.plan-link');
+  await click('[name=scheduleMeal]');
+  await submit();
+  assert.equal((await journalData()).reminders.length, 0);
 
   await fresh();
   await send('Page.addScriptToEvaluateOnNewDocument', { source: "Object.defineProperty(globalThis,'indexedDB',{value:undefined});" });

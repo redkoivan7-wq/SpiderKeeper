@@ -22,8 +22,9 @@ function planPanel(data, actions, plan, today) {
     const context = [names.get(row.petId), item.date !== today && displayDate(item.date), overdue && 'Просрочено']
       .filter(Boolean).join(' · ');
     return h('button', { type: 'button', class: 'task' + (overdue ? ' late' : '') + (item.done ? ' done' : ''),
-      role: 'checkbox', 'aria-checked': String(item.done), click: () => actions.toggleReminder(item) },
-      h('span', { class: 'box' }, item.done && icon('check')),
+      role: row.feedingDays ? undefined : 'checkbox', 'aria-checked': row.feedingDays ? undefined : String(item.done),
+      click: () => actions.toggleReminder(item) },
+      row.feedingDays ? icon('feed') : h('span', { class: 'box' }, item.done && icon('check')),
       h('span', { class: 'task-name' }, row.title, context && h('small', {}, context)),
       item.time && h('time', {}, item.time));
   });
