@@ -2,6 +2,7 @@ import { button, catalogView, displayDate, displayStamp, empty, eventList, h, he
 import { amount, day, isDate, movePet, petDefaults, placed, same } from './model.js';
 import { enlarge, photoOptions, preparePhoto, releaseMedia, storeMedia } from './media.js';
 import { labels, petFields, ru } from './strings.js';
+import { statusLine } from './routine.js';
 
 export const pathFor = (area, id, page) => area + '/' + encodeURIComponent(id) + (page ? '/' + page : '');
 export const fieldText = (values, key) => String(values.get(key) ?? '').trim();
@@ -56,11 +57,12 @@ export function collectionView(data, api, filters) {
         pet.photoId && h('div', { class: 'pet-art' }, scope.picture(photo?.thumbId || pet.photoId, 'Фото питомца ' + pet.name)),
         h('div', { class: 'pet-body' },
           h('h2', {}, h('a', { href: '#' + pathFor('pets', pet.id) }, pet.name)),
+          statusLine(data, pet, api),
           pet.scientific && h('p', { class: 'scientific' }, h('i', {}, pet.scientific)),
           h('div', { class: 'tags' }, [pet.sex !== 'unknown' && labels.sex[pet.sex], pet.stage || (pet.maturity && labels.maturity[pet.maturity]),
             pet.sizeCm !== null ? cm(pet.sizeCm) : pet.size, pet.archived && ru.archive].filter(Boolean).map(tag => h('span', {}, tag))),
-          h('dl', { class: 'pet-details' }, detail(ru.molt, displayDate(lastEvent(data, pet, ru.molt)?.date)),
-            detail(ru.feeding, displayDate(lastEvent(data, pet, ru.feeding)?.date)),
+          h('dl', { class: 'pet-details' }, detail('Последняя линька', displayDate(lastEvent(data, pet, ru.molt)?.date)),
+            detail('Последнее кормление', displayDate(lastEvent(data, pet, ru.feeding)?.date)),
             detail('Террариум', terrarium?.name || '—')),
           h('div', { class: 'actions' }, link('Паспорт', pathFor('pets', pet.id), 'primary'),
             link('Дневник', pathFor('care', pet.id)), button('Изменить', () => editPet(api, pet)))
@@ -69,7 +71,9 @@ export function collectionView(data, api, filters) {
   }
   update();
   return [
-    heading(ru.collection, null, button('Добавить паука', () => editPet(api), 'primary', 'plus')),
+    heading(ru.collection, null, h('div', { class: 'actions pet-actions' },
+      button('Добавить паука', () => editPet(api), 'primary', 'plus'),
+      data.pets.some(pet => !pet.archived) && button('Массовый уход', api.bulkCare, 'secondary', 'group'))),
     h('div', { class: 'shortcut-grid collection-links' }, link('Террариумы', 'terraria', 'secondary', 'home'),
       link('Корм', 'feeds', 'secondary', 'feed'), link(ru.analytics, 'analytics', 'secondary', 'journal')),
     h('section', { class: 'panel' }, h('div', { class: 'filter-search' }, search, state),
@@ -209,7 +213,7 @@ function chooseCover(api, item) {
 function archive(api, pet) {
   const archived = !pet.archived;
   api.showForm(archived ? 'Архивировать карточку?' : 'Вернуть карточку?', [
-    muted(archived ? 'История сохранится. Назначенный террариум освободится.' : 'Для питомца можно будет выбрать свободный террариум.'),
+    muted(archived ? 'История сохранится. Террариум освободится, автоматический план кормления отключится.' : 'Для питомца можно будет выбрать свободный террариум.'),
     api.control('note', 'Причина', '', { type: 'textarea' })
   ], async input => {
     const movement = api.uid();
@@ -219,6 +223,7 @@ function archive(api, pet) {
       if (archived) movePet(current, { id: movement, petId: entry.id, toId: '', date: localStamp().slice(0, 10),
         at: new Date().toISOString(), note: fieldText(input, 'note') || 'Перенос карточки в архив' });
       entry.archived = archived;
+      if (archived) current.reminders = current.reminders.filter(row => row.petId !== entry.id || !row.feedingDays);
       entry.history.push({ at: new Date().toISOString(), fields: [archived ? 'Перенесён в архив' : 'Восстановлен из архива'],
         values: [{ label: 'Причина', before: '—', after: fieldText(input, 'note') || '—' }] });
     });
@@ -286,6 +291,7 @@ export function passportView(data, pet, api, analytics) {
     h('div', { class: 'actions section-links' }, link('К коллекции', 'pets', 'quiet', 'left'), link('Дневник', pathFor('care', pet.id)),
       link(ru.analytics, pathFor('analytics', pet.id))),
     heading(pet.name, pet.archived ? 'Паспорт · архив' : pet.scientific, button('Изменить', () => editPet(api, pet))),
+    ...(pet.archived ? [] : [statusLine(data, pet, api)].filter(Boolean)),
     !pet.archived && h('div', { class: 'actions' }, button('Кормление', () => api.addEvent(pet.id, ru.feeding), 'primary', 'feed'),
       button('Линька', () => api.addEvent(pet.id, ru.molt), 'secondary', 'molt')),
     h('div', { class: 'two-up passport-panels' },

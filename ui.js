@@ -3,6 +3,7 @@ import { labels, ru } from './strings.js';
 import { reminderOccurrence, scheduled } from './model.js';
 
 const paths = {
+  group: 'M3 4h6v6H3zM15 4h6v6h-6zM3 14h6v6H3zM14 17l3 3 5-6',
   water: 'M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0c0-5-5-9-7-13zM8 15a4 4 0 0 0 4 4',
   gauge: 'M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0zM12 9v9m6-12h3m-3 4h2',
   home: 'M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
@@ -59,10 +60,11 @@ export const sections = {
   game: ['Игра', 'game'], settings: ['Настройки', 'settings']
 };
 export const eventTypes = [
-  'Кормление', 'Отказ от корма', 'Линька', 'Подготовка к линьке', 'Вода',
+  'Кормление', 'Отказ от корма', 'Линька', 'Подготовка к линьке', 'Линька началась', 'Вода',
   'Уборка террариума', 'Температура', 'Влажность', 'Заметка'
 ];
-export const eventLabel = type => type === 'Вода' ? 'Замена воды' : type === 'Заметка' ? 'Наблюдение' : type;
+export const eventLabel = type => type === 'Вода' ? 'Замена воды' : type === 'Заметка' ? 'Наблюдение'
+  : type === 'Линька' ? 'Линька завершена' : type;
 export const sexLabels = labels.sex;
 const dateFormat = new Intl.DateTimeFormat('ru', { dateStyle: 'medium' });
 const monthFormat = new Intl.DateTimeFormat('ru', { month: 'long', year: 'numeric' });
@@ -125,7 +127,8 @@ function reminderList(items, data, actions, compact = false) {
         !compact && row.note && h('p', {}, row.note)),
       actions && h('div', { class: 'reminder-actions' },
         !compact && button(row.repeat ? 'Изменить серию' : 'Изменить', () => actions.editReminder(row), 'secondary'),
-        button(item.done ? 'Вернуть' : 'Готово', () => actions.toggleReminder(item), item.done ? 'secondary' : 'primary')
+        button(row.feedingDays ? 'Записать кормление' : item.done ? 'Вернуть' : 'Готово',
+          () => actions.toggleReminder(item), item.done ? 'secondary' : 'primary')
       )
     );
   })) : empty('Напоминаний пока нет.');

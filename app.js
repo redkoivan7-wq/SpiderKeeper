@@ -10,6 +10,7 @@ import { mediaScope } from './media.js';
 import { collectionView, comparisonView, editPet, passportView, pathFor } from './collection.js';
 import { analyticsView, environmentPanel, growthPanel, terrariumStats } from './analytics.js';
 import { eventEditor } from './care.js';
+import { editPlan } from './routine.js';
 import { feedView } from './feed.js';
 import { assign, measurement, terrariaView, terrariumView } from './terraria.js';
 import { ru } from './strings.js';
@@ -46,6 +47,7 @@ function addMenu() {
   showMenu('Добавить', [
     action('Кормление', 'feed', () => addEvent(undefined, ru.feeding)),
     action('Замена воды', 'water', () => addEvent(undefined, 'Вода')),
+    action('Массовый уход', 'group', bulkCare),
     action(ru.molt, 'molt', () => addEvent(undefined, ru.molt)),
     action('Замер', 'gauge', actions.measure),
     action('Другая запись', 'journal', addEvent),
@@ -143,7 +145,7 @@ function makeAPI() {
       }
     },
     picture: (...args) => { media ??= newMediaScope(); return media.picture(...args); },
-    addEvent, editEvent, addPet: () => editPet(makeAPI()),
+    addEvent, editEvent, bulkCare, addPet: () => editPet(makeAPI()),
     move: pet => assign(data, makeAPI(), pet)
   };
 }
@@ -237,6 +239,7 @@ async function write(change, message) {
   } catch (error) { notice(errorMessage(error)); }
 }
 function addEvent(petId, type, date) { eventEditor(data, makeAPI(), petId, type, date); }
+function bulkCare() { eventEditor(data, makeAPI(), undefined, 'Вода', undefined, undefined, true); }
 function editEvent(event) { eventEditor(data, makeAPI(), event.petId, event.type, event.date, event); }
 
 function control(name, label, value = '', options = {}) {
@@ -282,6 +285,7 @@ function setCarePet(pet) {
 }
 
 function editReminder(item) {
+  if (item?.feedingDays) return editPlan(data, makeAPI(), item);
   const inCare = routeParts(route).area === 'care';
   const start = control('date', 'Дата', item?.date || (inCare && filters.day) || localStamp().slice(0, 10),
     { type: 'date', required: true });
@@ -374,6 +378,7 @@ const actions = {
   addPet: () => editPet(makeAPI()),
   measure: () => measurement(data, makeAPI()),
   async toggleReminder(item) {
+    if (item.reminder.feedingDays) return addEvent(item.reminder.petId, ru.feeding);
     try {
       await commit(current => toggleReminder(current.reminders, item));
       render();
@@ -516,7 +521,7 @@ function settingsView() {
       button(data.feeds.length ? 'Выбрать корм' : 'Добавить корм', actions.feed, 'secondary', 'feed')),
     toggle('largeText', 'Крупный текст'), toggle('motion', 'Анимации и эффекты игры'));
   return [
-    heading('Настройки', 'SpiderKeeper 0.5'),
+    heading('Настройки', 'SpiderKeeper 0.6'),
     h('div', { class: 'actions section-links' }, link(ru.feeds, 'feeds', 'secondary', 'feed'),
       link(ru.terraria, 'terraria', 'secondary', 'home'), link(ru.analytics, 'analytics', 'secondary', 'journal'),
       link('Охота паука', 'game', 'secondary', 'game')),

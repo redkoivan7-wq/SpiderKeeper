@@ -101,6 +101,55 @@ export function scheduled(row, date) {
   return reminderDate(row, month(date) - month(row.date)) === date;
 }
 
+export function feedingDate(date, days) {
+  if (!isDate(date) || !Number.isInteger(days) || days < 1 || days > 365) return '';
+  return reminderDate({ date, repeat: { every: days } }, 1);
+}
+
+export const feedingPlan = (data, id) => data.reminders.find(row => row.petId === id && row.feedingDays);
+
+// A plan follows the last actual meal. Never infer it from the title of a manual reminder.
+export function scheduleMeal(data, meal, days, time, uid) {
+  const pet = data.pets.find(item => item.id === meal.petId);
+  const previous = feedingPlan(data, meal.petId);
+  if (meal.type !== 'Кормление' || !pet || pet.archived) return;
+  if (pet.lastFeeding > meal.date || data.events.some(row => row.petId === meal.petId &&
+    row.type === 'Кормление' && row.date + row.time > meal.date + meal.time)) return;
+  if (previous) {
+    const { feedingDays, mealId, ...task } = previous;
+    changeReminder(data.reminders, previous, previous.date <= meal.date ? [{ ...task, done: true }] : []);
+  }
+  if (!days) return;
+  const date = feedingDate(meal.date, days);
+  if (!date) throw new Error('Укажите интервал от 1 до 365 дней.');
+  data.reminders.push({ id: uid(), petId: meal.petId, mealId: meal.id, feedingDays: days,
+    title: 'Покормить', date, time: clock(time), done: false, note: '' });
+}
+
+export function reviseMeal(data, old, row) {
+  const plan = data.reminders.find(item => item.mealId === old.id);
+  if (!plan) return;
+  if (row.type !== 'Кормление' || row.petId !== old.petId) {
+    changeReminder(data.reminders, plan, []);
+  } else if (old.date !== row.date || old.time !== row.time) {
+    const latest = data.events.filter(item => item.petId === row.petId && item.type === 'Кормление')
+      .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
+    plan.mealId = latest.id;
+    plan.date = feedingDate(latest.date, plan.feedingDays);
+  }
+}
+
+export function petStatus(data, pet, today) {
+  const types = ['Кормление', 'Отказ от корма', 'Подготовка к линьке', 'Линька началась', 'Линька'];
+  const history = data.events.filter(row => row.petId === pet.id && types.includes(row.type));
+  if (pet.lastFeeding) history.unshift({ type: 'Кормление', date: pet.lastFeeding, time: '' });
+  if (pet.lastMolt) history.unshift({ type: 'Линька', date: pet.lastMolt, time: '' });
+  const latest = history.reverse().filter(row => isDate(row.date) && row.date <= today)
+    .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time))[0];
+  const plan = feedingPlan(data, pet.id);
+  return { latest, plan };
+}
+
 // With no day selected, show one outstanding occurrence per series, including overdue ones.
 export function reminderOccurrence(row, day = '') {
   if (day && !scheduled(row, day)) return null;
@@ -321,7 +370,16 @@ export function validate(data, photos) {
   const pets = checkedRows(data, 'pets', petRules);
   const events = checkedRows(data, 'events', { petId: ID, type: ID, date: string, time: string, detail: string, note: string });
   checkedRows(data, 'reminders', { title: ID, date: ID, petId: string, time: string, note: string, done: bool });
-  for (const row of data.reminders) validateSchedule(row);
+  const planned = new Set();
+  for (const row of data.reminders) {
+    validateSchedule(row);
+    if (row.feedingDays === undefined && row.mealId === undefined) continue;
+    const meal = events.get(row.mealId);
+    if (!pets.has(row.petId) || pets.get(row.petId).archived || planned.has(row.petId) || row.repeat || row.done ||
+        !meal || meal.petId !== row.petId || meal.type !== 'Кормление' || !isDate(row.date) ||
+        feedingDate(meal.date, row.feedingDays) !== row.date) throw new Error('Проверьте план кормления питомца.');
+    planned.add(row.petId);
+  }
   const tables = Object.fromEntries(lists.map(key => [key, checkedRows(data, key, rules[key])]));
   const { coverId = '', feedId = '', largeText = false } = data.settings || {};
   if (!string(coverId) || !string(feedId) || (feedId && !tables.feeds.has(feedId)) || !bool(largeText)) {
@@ -432,7 +490,10 @@ export function mergeCollections(current, incoming, files) {
     if (row.molt) row.molt = { ...row.molt, photoIds: row.molt.photoIds.map(id => remap(album, id)) };
     return applyPet(row);
   });
-  merge(current.reminders, incoming.reminders, applyPet);
+  const plans = new Set(current.reminders.filter(row => row.feedingDays).map(row => row.petId));
+  // Keep the active local interval on re-import, including when the backup is older.
+  merge(current.reminders, incoming.reminders.filter(row => !row.feedingDays || !plans.has(remap(pets, row.petId))),
+    row => row.feedingDays ? { ...applyPet(row), mealId: remap(events, row.mealId) } : applyPet(row));
   merge(current.growth, incoming.growth, applyPet);
   merge(current.placements, incoming.placements, row => ({
     ...applyPet(row), fromId: remap(terraria, row.fromId), toId: remap(terraria, row.toId)

@@ -3,6 +3,8 @@ import test from 'node:test';
 import { changeReminder, dailyPlan, daysBetween, mergeCollections, migrate, movePet, occupancy, postStock, reminderDate,
   reminderOccurrence, reschedule, scheduled, stockCounts, terrariumDefaults, toggleReminder, undoStock, validate } from '../model.js';
 import { createBackup, normalize, parseBackup } from '../storage.js';
+import { feedingDate, feedingPlan, petStatus, reviseMeal, scheduleMeal } from '../model.js';
+import { scheduleFor } from '../push.js';
 
 const date = '2026-11-21';
 const at = date + 'T08:00:00.000Z';
@@ -16,6 +18,68 @@ const movement = { id: 'm1', petId: '1', fromId: '', toId: 't1', date, at, note:
 const terrarium = { ...terrariumDefaults, id: 't1', name: 'Первый террариум' };
 const entry = { id: 'init', feedId: 'lot', kind: 'add', delta: 9, date, time: '', note: '', eventId: '', undoOf: '' };
 const spend = { ...entry, id: 'spend', kind: 'feeding', delta: -3, eventId: 'feeding' };
+
+test('meal interval follows actual date and leaves manual reminders alone', () => {
+  const d = baseline();
+  const manual = { id: 'manual', title: 'Покормить', petId: '1', date, time: '', note: '', done: false };
+  d.reminders.push(manual);
+  let i = 0;
+  const uid = () => 'auto-' + (++i);
+  function record(id, date, days) {
+    const meal = { ...event, id, date };
+    d.events.push(meal);
+    scheduleMeal(d, meal, days, '16:30', uid);
+    validate(d);
+    return meal;
+  }
+  assert.equal(feedingDate('2028-02-28', 2), '2028-03-01');
+  assert.equal(feedingDate(date, 0), '');
+  assert.equal(feedingDate(date, 1.5), '');
+  assert.equal(feedingDate(date, 366), '');
+  record('one', date, 3);
+  assert.deepEqual(scheduleFor(d.reminders), [{date: '2026-11-24', time: '16:30'}]);
+  record('early', '2026-11-22', 5);
+  record('older', '2026-11-20', 4);
+  assert.equal(d.reminders.length, 2);
+  assert.equal(feedingPlan(d, '1').date, '2026-11-27');
+  const last = record('late', '2026-11-29', 3);
+  assert.equal(d.reminders.filter(item => item.done).length, 1);
+  assert.equal(feedingPlan(d, '1').date, '2026-12-02');
+  const edited = { ...last, date: '2026-11-30' };
+  d.events[d.events.length - 1] = edited;
+  reviseMeal(d, last, edited);
+  assert.equal(feedingPlan(d, '1').date, '2026-12-03');
+  record('turn-off', '2026-12-01', null);
+  assert.equal(feedingPlan(d, '1'), undefined);
+  assert.deepEqual(d.reminders[0], manual);
+});
+
+test('meal plans survive v3 restore and remapping and reject bad references', async () => {
+  const d = baseline();
+  d.events.push(event);
+  scheduleMeal(d, event, 7, '', () => 'planned');
+  const copy = parseBackup(await createBackup({ data: d, photos: new Map() }, 0)).data;
+  const local = baseline();
+  local.pets[0].name = 'Другой';
+  local.events.push({ ...event, detail: 'Отличие' });
+  for (let i = 0; i < 2; i++) mergeCollections(local, copy, new Map());
+  validate(local);
+  assert.equal(local.reminders.length, 1);
+  const plan = feedingPlan(local, local.pets[1].id);
+  assert.notEqual(plan.mealId, event.id);
+  assert.deepEqual(scheduleFor(local.reminders), []);
+  plan.mealId = event.id;
+  assert.throws(() => validate(local), /план кормления/);
+});
+
+test('status follows dated observations, not water, notes or future entries', () => {
+  const d = baseline();
+  const current = () => petStatus(d, d.pets[0], date).latest.type;
+  for (const type of ['Подготовка к линьке', 'Линька началась', 'Линька', 'Отказ от корма', 'Кормление']) {
+    d.events.push({ ...event, type }, { ...event, type: 'Вода' }, { ...event, type: 'Отказ от корма', date: '2027-01-01' });
+    assert.equal(current(), type);
+  }
+});
 
 test('v2 copy and persisted schema migrate without inventing fields', () => {
   const box = {
