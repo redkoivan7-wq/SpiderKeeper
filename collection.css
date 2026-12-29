@@ -1,4 +1,17 @@
 /* Collection, media and charts */
+#pet-name-hint { margin-top: -.5rem }
+.pet-fields { border-radius: 14px; background: var(--bg); border: 1px solid var(--line); min-width: 0 }
+.pet-fields summary {
+  display: flex; align-items: center; gap: .7rem; min-height: 50px; padding: .7rem .85rem;
+  font-weight: 550; color: var(--text); list-style: none; border-radius: inherit;
+}
+.pet-fields summary::-webkit-details-marker { display: none }
+.pet-fields summary .icon:first-child { color: var(--green) }
+.pet-fields summary .icon:last-child { margin-left: auto; color: var(--muted); width: 18px }
+.pet-fields[open] summary .icon:last-child { transform: rotate(90deg) }
+.pet-fields .fields { margin: .25rem .85rem .85rem }
+.pet-fields input, .pet-fields select { width: 100% }
+@media (max-width: 510px) { .pet-fields .fields { grid-template-columns: minmax(0, 1fr) } }
 #content > section > .button { justify-self: start }
 .period-content { margin-top: .65rem }
 .filter-options { margin-top: .6rem }

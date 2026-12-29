@@ -1,4 +1,4 @@
-import { button, catalogView, displayDate, displayStamp, empty, eventList, h, heading, lastEvent, link, localStamp, muted, panel, recent } from './ui.js';
+import { button, catalogView, displayDate, displayStamp, empty, eventList, h, heading, icon, lastEvent, link, localStamp, muted, panel, recent } from './ui.js';
 import { amount, day, isDate, movePet, petDefaults, placed, same } from './model.js';
 import { enlarge, photoOptions, preparePhoto, releaseMedia, storeMedia } from './media.js';
 import { labels, petFields, ru } from './strings.js';
@@ -81,16 +81,31 @@ export function collectionView(data, api, filters) {
 export function editPet(api, pet) {
   const { control, showForm, commit } = api;
   const c = (key, options = {}) => control(key, petFields[key], pet?.[key] ?? petDefaults[key] ?? '', options);
+  const name = control('name', 'Имя или номер', pet?.name, {
+    required: true, placeholder: 'Например, Луна или Паук №1', autocomplete: 'off',
+    'aria-describedby': 'pet-name-hint'
+  });
+  name.classList.add('wide');
+  const group = (title, symbol, ...inputs) => {
+    const section = h('details', { class: 'wide pet-fields' },
+      h('summary', {}, icon(symbol), title, icon('right')),
+      h('div', { class: 'fields' }, inputs));
+    section.addEventListener('invalid', () => { section.open = true; }, true);
+    return section;
+  };
   const fields = [
-    c('name', { required: true }), c('scientific'), c('species'),
-    c('confidence', { choices: Object.entries(labels.confidence) }), c('origin'),
-    c('sex', { choices: Object.entries(labels.sex) }), c('age'),
-    c('maturity', { choices: Object.entries(labels.maturity) }), c('stage'),
-    c('sizeCm', { type: 'number', min: '0.01', step: 'any' }), c('metric', { choices: Object.entries(labels.metric) }),
-    pet?.size && c('size'),
-    ...['acquired', 'lastMolt', 'lastFeeding'].map(key => c(key, { type: 'date' })),
-    c('behavior', { type: 'textarea' }), c('notes', { type: 'textarea' }), ...photoOptions(control, 'Основное фото')
-  ].filter(Boolean);
+    name, h('small', { id: 'pet-name-hint', class: 'wide' }, 'Остальное можно заполнить позже.'),
+    group('Фото', 'camera', ...photoOptions(control, 'Основное фото')),
+    group('Вид, пол и возраст', 'spider',
+      c('species'), c('scientific'), c('sex', { choices: Object.entries(labels.sex) }), c('age'),
+      c('maturity', { choices: Object.entries(labels.maturity) }), c('stage'),
+      c('confidence', { choices: Object.entries(labels.confidence) }), c('origin')),
+    group('Размер и даты', 'calendar',
+      c('sizeCm', { type: 'number', min: '0.01', step: 'any' }), c('metric', { choices: Object.entries(labels.metric) }),
+      pet?.size && c('size'),
+      ...['acquired', 'lastMolt', 'lastFeeding'].map(key => c(key, { type: 'date' }))),
+    group('Заметки', 'journal', c('behavior', { type: 'textarea' }), c('notes', { type: 'textarea' }))
+  ];
   const id = pet?.id || api.uid();
   const albumId = api.uid();
   showForm(pet ? 'Изменить карточку' : 'Добавить паука', fields, async input => {
@@ -103,7 +118,7 @@ export function editPet(api, pet) {
       else day(values[key]);
     }
     values.sizeCm = amount(input.get('sizeCm'), .01);
-    if (!values.name) throw new Error('Введите имя паука.');
+    if (!values.name) throw new Error('Введите имя или номер питомца.');
     const media = await preparePhoto(input.get('photo'), input.get('encoding') === 'optimized');
     await commit((current, photoStore) => {
       const index = current.pets.findIndex(item => item.id === id);
@@ -126,8 +141,9 @@ export function editPet(api, pet) {
         current.album.push(albumRow(albumId, id, media, '', ''));
       }
     });
-    return media?.warning || (pet ? 'Карточка обновлена.' : 'Паук добавлен.');
-  });
+    if (!pet) api.petCreated(id);
+    return media?.warning || (pet ? 'Карточка обновлена.' : 'Добавлен питомец · ' + values.name);
+  }, pet ? 'Сохранить' : 'Создать карточку');
 }
 
 export function albumRow(id, petId, media, date, caption) {

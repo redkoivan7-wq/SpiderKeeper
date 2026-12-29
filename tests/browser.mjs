@@ -20,7 +20,7 @@ const temp = await mkdtemp(join(scratch, 'spiderkeeper-browser-'));
 assert.equal(dirname(temp), scratch);
 assert(basename(temp).startsWith('spiderkeeper-browser-'));
 const downloads = join(temp, 'downloads');
-let workerVersion = '2';
+let workerVersion = '3';
 let registrationId;
 // Capture the notification passed to the OS without ringing the developer's device.
 const captureNotification = `
@@ -29,7 +29,7 @@ self.registration.showNotification = async (title, options) => {
 };
 `;
 const { server, url } = await serve(0, (path, body) => path === 'sw.js'
-  ? body.toString().replace("const CACHE = PREFIX + '2';", "const CACHE = PREFIX + '" + workerVersion + "';") + captureNotification : body);
+  ? body.toString().replace("const CACHE = PREFIX + '3';", "const CACHE = PREFIX + '" + workerVersion + "';") + captureNotification : body);
 const browser = spawn(executable, ['--headless=new', '--disable-gpu', '--no-first-run',
   '--disable-background-networking', '--remote-debugging-port=0', '--user-data-dir=' + join(temp, 'profile'),
   'about:blank'], { windowsHide: true, stdio: process.env.SPIDERKEEPER_BROWSER_DEBUG ? 'inherit' : 'ignore' });
@@ -578,7 +578,7 @@ try {
   await evaluate('caches.open("spiderkeeper-stage002-1").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage003-1").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage004-2").then(() => true)');
-  workerVersion = '3';
+  workerVersion = '4';
   await go('settings');
   await clickLabel('Проверить обновления');
   await check(includes('Доступно обновление SpiderKeeper'), 'waiting update');
@@ -590,7 +590,7 @@ try {
   await click('#cancel');
   await clickLabel('Обновить');
   await check(exists('#nav [aria-current="page"]'), 'updated application');
-  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage005-3") && !keys.includes("spiderkeeper-stage005-2") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
+  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage005-4") && !keys.includes("spiderkeeper-stage005-3") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
     'versioned cache cleanup');
 
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
@@ -759,6 +759,36 @@ try {
   await submit();
   await check('location.hash === "#pets"', 'deleted archived record');
   assert.deepEqual(await evaluate('import("./storage.js").then(m=>m.openJournal()).then(j=>j.snapshot()).then(s=>[s.data.pets.length,s.photos.size])'), [0, 0]);
+
+  await go('home');
+  await click('.hero button.quiet');
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#fields input,#fields select,#fields textarea")].filter(el=>el.checkVisibility()).map(el=>el.name)'), ['name']);
+  assert.deepEqual(await evaluate('[...document.querySelectorAll("#fields :required")].map(el=>el.name)'), ['name']);
+  await value('name', '   ');
+  await click('#submit');
+  await check(exists('#form-error:not([hidden])'), 'reject blank name');
+  await value('name', 'Паук №1');
+  await submit();
+  await check(exists('.passport-panels'), 'open new passport');
+  await reopen();
+  assert.equal(await evaluate('document.querySelector("h1").textContent'), 'Паук №1');
+  const readPet = () => evaluate('import("./storage.js").then(m=>m.openJournal()).then(j=>j.read()).then(data=>data.pets[0])');
+  const minimal = await readPet();
+  assert.equal(minimal.sex, 'unknown');
+  assert.equal(minimal.confidence, 'unknown');
+  assert.equal(minimal.sizeCm, null);
+  for (const key of ['species','scientific','age','maturity','acquired','lastFeeding','lastMolt','photoId']) assert.equal(minimal[key], '');
+  await clickLabel('Изменить');
+  await click('.pet-fields:has([name=species]) summary');
+  await value('species', 'Птицеед');
+  await click('.pet-fields:has([name=species]) summary');
+  await submit();
+  await reopen();
+  const updated = await readPet();
+  assert.equal(updated.id, minimal.id);
+  assert.equal(updated.species, 'Птицеед');
+  assert.equal(updated.name, minimal.name);
+  assert.equal(updated.history.length, 2);
 
   await fresh();
   await send('Page.addScriptToEvaluateOnNewDocument', { source: "Object.defineProperty(globalThis,'indexedDB',{value:undefined});" });

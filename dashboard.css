@@ -21,6 +21,7 @@ dialog::backdrop { backdrop-filter: blur(4px) }
 #fields > .muted { grid-column: 1 / -1; font-size: .9rem }
 #dialog .dialog-actions { padding: .8rem 0 }
 #dialog .dialog-actions button { flex: 1 1 100px }
+#dialog:has(.pet-fields) .dialog-actions #submit { flex-grow: 3; padding-inline: .5rem }
 #form-error { padding: .65rem; border-radius: 12px; background: #39221c }
 .page-head > div { min-width: 0; max-width: 100% }
 .page-head h1 { font-weight: 720; letter-spacing: -.045em }

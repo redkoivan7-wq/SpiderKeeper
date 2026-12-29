@@ -1,5 +1,5 @@
 const PREFIX = 'spiderkeeper-stage005-';
-const CACHE = PREFIX + '2';
+const CACHE = PREFIX + '3';
 const url = path => new URL(path, self.registration.scope).href;
 const entry = url('./');
 const shell = [

@@ -136,6 +136,12 @@ function makeAPI() {
   let media;
   return {
     control, showForm, commit, write, notice, uid, readFile, newMediaScope,
+    petCreated(id) {
+      const { query, sex, maturity, species, availability } = collectionFilters;
+      if (route !== 'pets' || query || sex || maturity || species || availability !== 'active') {
+        location.hash = pathFor('pets', id);
+      }
+    },
     picture: (...args) => { media ??= newMediaScope(); return media.picture(...args); },
     addEvent, editEvent, addPet: () => editPet(makeAPI()),
     move: pet => assign(data, makeAPI(), pet)
@@ -415,6 +421,7 @@ form.addEventListener('submit', async event => {
   } catch (error) {
     $('form-error').textContent = errorMessage(error);
     $('form-error').hidden = false;
+    $('form-error').scrollIntoView({ block: 'center' });
   } finally {
     busy = false;
     $('submit').disabled = false;
