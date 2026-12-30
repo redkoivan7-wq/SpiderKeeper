@@ -2,6 +2,7 @@ import { labels, ru } from './strings.js';
 import { reminderOccurrence, scheduled } from './model.js';
 
 const paths = {
+  minus: 'M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0M8 12h8',
   group: 'M3 4h6v6H3zM15 4h6v6h-6zM3 14h6v6H3zM14 17l3 3 5-6',
   water: 'M12 2C10 6 5 10 5 15a7 7 0 0 0 14 0c0-5-5-9-7-13zM8 15a4 4 0 0 0 4 4',
   gauge: 'M9 14V5a3 3 0 0 1 6 0v9a5 5 0 1 1-6 0zM12 9v9m6-12h3m-3 4h2',

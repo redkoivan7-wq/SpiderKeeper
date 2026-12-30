@@ -5,6 +5,7 @@ import { changeReminder, dailyPlan, daysBetween, mergeCollections, migrate, move
 import { createBackup, normalize, parseBackup } from '../storage.js';
 import { feedingDate, feedingPlan, petStatus, reviseMeal, scheduleMeal } from '../model.js';
 import { scheduleFor } from '../push.js';
+import { observations, remainingFeedDays, roundState, saveStep } from '../rounds.js';
 import { species, speciesOf, searchSpecies } from '../catalog.js';
 
 test('Guide search accepts aliases but passport identification needs a full match', () => {
@@ -50,6 +51,65 @@ const movement = { id: 'm1', petId: '1', fromId: '', toId: 't1', date, at, note:
 const terrarium = { ...terrariumDefaults, id: 't1', name: 'Первый террариум' };
 const entry = { id: 'init', feedId: 'lot', kind: 'add', delta: 9, date, time: '', note: '', eventId: '', undoOf: '' };
 const spend = { ...entry, id: 'spend', kind: 'feeding', delta: -3, eventId: 'feeding' };
+
+test('Observations count consecutive refusals and compare unique past molt dates', () => {
+  const d = baseline();
+  const pet = d.pets[0];
+  const add = (type, date) => d.events.push({ ...event, type, date });
+  add('Линька', '2026-11-18');
+  add('Линька', '2026-11-16');
+  add('Линька', '2026-11-18');
+  add('Отказ от корма', date);
+  add('Вода', date);
+  add('Отказ от корма', date);
+  add('Отказ от корма', date);
+  add('Кормление', '2026-11-23');
+  const hints = observations(d, pet, date);
+  assert.match(hints[0].title, /подряд · 3/);
+  assert.match(hints[1].detail, /2 → 3/);
+  add('Кормление', date);
+  assert.equal(observations(d, pet, date).length, 1);
+  add('Линька началась', date);
+  assert.equal(observations(d, pet, date)[0].topic, 'molt');
+});
+
+test('Supply estimate groups pets by feeding day and ignores undone or unrelated stock', () => {
+  const stock = [entry, ...['16','17','18','18','19'].map((day, i) => ({ ...spend, id: 'f' + i, date: '2026-11-' + day })),
+    { ...entry, undoOf: 'f4' }, { ...spend, feedId: 'other' }];
+  assert.equal(remainingFeedDays({ stock }, feed.id, 8, date), 2);
+  assert.equal(remainingFeedDays({ stock }, feed.id, 8, '2026-11-17'), null);
+});
+
+test('Round prioritizes due pets, saves plans and stock once, excludes archived and resets next day', async () => {
+  const d = baseline();
+  d.pets.push({ ...d.pets[0], id: '2', name: 'А' }, { ...d.pets[0], id: '3', archived: true });
+  d.events.push(event);
+  d.feeds.push(feed);
+  d.stock.push(entry);
+  let i = 0;
+  const uid = () => 'round-' + i++;
+  scheduleMeal(d, event, 2, '11:00', uid);
+  d.reminders.push({ id: 'task', title: 'Вода', petId: '1', date, time: '', note: '', done: false,
+    repeat: { every: 1, until: '', completed: [] } });
+  const now = '2026-11-23T12:00';
+  const state = roundState(d, now);
+  assert.equal(state.pet.id, '1');
+  assert.equal(state.total, 2);
+  const snapshot = structuredClone(d);
+  const pick = { food: 'Кормление', feedId: feed.id, debit: true, count: 2, water: true, checked: state.tasks };
+  saveStep(d, snapshot, state, pick, now, uid);
+  validate(d);
+  assert.deepEqual(d.events.slice(-2).map(row => row.type), ['Кормление', 'Вода']);
+  assert.equal(stockCounts(d).get(feed.id), 7);
+  assert.deepEqual(d.reminders.find(r => r.id === 'task').repeat.completed, [date, '2026-11-23']);
+  assert.equal(feedingPlan(d, '1').date, '2026-11-25');
+  assert.throws(() => saveStep(d, snapshot, state, pick, now, uid), /изменились/);
+  assert.equal(roundState(d, now).pet.id, '2');
+  assert.equal(roundState(d, '2026-11-24T11:00').steps.length, 0);
+  const copy = parseBackup(await createBackup({ data: d, photos: new Map() }, 0)).data;
+  assert.equal(copy.round, undefined);
+  assert.equal(copy.events.length, d.events.length);
+});
 
 test('meal interval follows actual date and leaves manual reminders alone', () => {
   const d = baseline();

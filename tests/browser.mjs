@@ -552,7 +552,7 @@ try {
   for (const width of [320, 375, 390, 430, 768, 1280]) {
     const mobile = width < 800;
     await send('Emulation.setDeviceMetricsOverride', { width, height: 844, deviceScaleFactor: 1, mobile });
-    for (const route of ['home', 'pets', passport, passport + '/compare', 'care', 'game', 'settings', 'terraria', ...terrariums, 'feeds', feed, 'analytics',
+    for (const route of ['home', 'round', 'pets', passport, passport + '/compare', 'care', 'game', 'settings', 'terraria', ...terrariums, 'feeds', feed, 'analytics',
       'guide', 'guide/kinds', 'guide/signs', 'guide/molt', 'guide/food', 'guide/chromatopelma-cyaneopubescens']) {
       await go(route);
       assert(await evaluate('document.documentElement.scrollWidth <= ' + width), route + ' overflow at ' + width);
@@ -579,6 +579,7 @@ try {
   await evaluate('caches.open("spiderkeeper-stage002-1").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage003-1").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage004-2").then(() => true)');
+  await evaluate('caches.open("spiderkeeper-stage007-3").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage006-3").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage005-3").then(() => true)');
   workerVersion = '4';
@@ -593,7 +594,7 @@ try {
   await click('#cancel');
   await clickLabel('Обновить');
   await check(exists('#nav [aria-current="page"]'), 'updated application');
-  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage007-4") && !keys.includes("spiderkeeper-stage007-3") && !keys.includes("spiderkeeper-stage006-3") && !keys.includes("spiderkeeper-stage005-3") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
+  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage008-4") && !keys.includes("spiderkeeper-stage008-3") && !keys.includes("spiderkeeper-stage007-3") && !keys.includes("spiderkeeper-stage006-3") && !keys.includes("spiderkeeper-stage005-3") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
     'versioned cache cleanup');
 
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
@@ -913,6 +914,48 @@ try {
   await submit();
   assert.equal((await journalData()).pets.find(pet => pet.name === 'Уголёк').scientific, 'Grammostola pulchra');
 
+  await go('home');
+  await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
+  await click('.start-walk');
+  await check(exists('.walk-next'), 'start round offline');
+  const beforeWalk = await journalData();
+  await click('.walk [data-type="Вода"]');
+  await click('.walk [data-type="Кормление"]');
+  await evaluate('document.querySelector(".walk select").selectedIndex=1;document.querySelector(".walk select").dispatchEvent(new Event("change"))');
+  await click('.walk-feeding input[type=checkbox]');
+  await evaluate('document.querySelector(".walk [name=count]").value=2');
+  await click('.walk-next');
+  await check(includes('На складе недостаточно'), 'round shortage');
+  assert.deepEqual(await journalData(), beforeWalk);
+  await evaluate('document.querySelector(".walk [name=count]").value=1');
+  await click('.walk-next');
+  await check(includes('Обход · 2 из 4'), 'round saved');
+  await go('home');
+  await reopen();
+  await check(includes('Продолжить обход'), 'resume from home');
+  await click('.start-walk');
+  await check(includes('Обход · 2 из 4'), 'resume progress');
+  await click('.walk [data-type="Кормление"]');
+  await click('.walk [data-type="Отказ от корма"]');
+  await click('.walk-next');
+  await check(includes('Обход · 3 из 4'), 'refusal');
+  await click('.walk [data-type="Подготовка к линьке"]');
+  await click('.walk-next');
+  await check(includes('Обход · 4 из 4'), 'premolt');
+  await click('.walk-next');
+  await check(exists('.walk-stats'), 'round summary');
+  const afterWalk = await journalData();
+  assert.equal(afterWalk.stock.length, beforeWalk.stock.length + 1);
+  assert.deepEqual(afterWalk.events.slice(beforeWalk.events.length).map(row => row.type),
+    ['Кормление', 'Вода', 'Отказ от корма', 'Подготовка к линьке']);
+  await click('.walk .primary');
+  await check(exists('.start-walk'), 'finished');
+  assert.equal((await journalData()).round, undefined);
+  await check(exists('.today-notes'), 'personal observations');
+  await click('.today-note');
+  await check(exists('.personal-note'), 'passport observation');
+  await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+
   await fresh();
   await send('Page.addScriptToEvaluateOnNewDocument', { source: "Object.defineProperty(globalThis,'indexedDB',{value:undefined});" });
   await send('Page.navigate', { url: url + '#pets' });
@@ -920,7 +963,7 @@ try {
   await clickLabel('Добавить паука');
   assert(!(await evaluate('document.querySelector("#dialog").open')));
   assert.deepEqual(runtimeErrors, []);
-  console.log('Passed: offline species guide, passport autofill, behavior tips, feeding pause, service worker push, simulated pairing and schedule sync, dashboard, calendar, recurring reminders, v1, live IndexedDB v2 migration, v2/v3 import, album/molt/placement/feed/chart UI, XSS-safe text, offline writes, game, all viewport widths, update/cache cleanup, storage unavailable and quota rollback.');
+  console.log('Passed: offline rounds, rollback, resume, personal observations, offline species guide, passport autofill, feeding pause, service worker push, simulated pairing and schedule sync, dashboard, calendar, recurring reminders, v1, live IndexedDB v2 migration, v2/v3 import, album/molt/placement/feed/chart UI, XSS-safe text, offline writes, game, all viewport widths, update/cache cleanup, storage unavailable and quota rollback.');
 } finally {
   socket?.close();
   browser.kill();

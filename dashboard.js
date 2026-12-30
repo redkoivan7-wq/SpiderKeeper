@@ -3,6 +3,7 @@ import { dailyPlan, reminderOccurrence, stockCounts } from './model.js';
 import { ru } from './strings.js';
 import { environmentAlerts, environmentSummary } from './terraria.js';
 import { pathFor } from './collection.js';
+import { observations, remainingFeedDays, roundState } from './rounds.js';
 
 function progress(done, total) {
   const ring = h('div', { class: 'progress', role: 'progressbar', 'aria-label': 'Выполнено сегодня',
@@ -13,28 +14,47 @@ function progress(done, total) {
   return ring;
 }
 
-function planPanel(data, actions, plan, today) {
+function planPanel(data, actions, plan, now) {
+  const today = now.slice(0, 10);
+  const round = roundState(data, now);
+  const walk = round.steps.length ? (round.pet ? 'Продолжить обход' : 'Итоги обхода') : 'Начать обход';
+  const notes = new Map();
+  for (const pet of data.pets) {
+    if (pet.archived) continue;
+    const hint = observations(data, pet, today).find(item => !item.trend);
+    if (hint) notes.set(pet.id, { pet, hint });
+  }
+  const rows = [...notes.values()].map(({ pet, hint }) =>
+    h('a', { class: 'today-note', href: '#' + pathFor('pets', pet.id) }, icon(hint.topic === 'molt' ? 'molt' : 'feed'),
+      h('span', {}, h('strong', {}, pet.name), h('small', {}, hint.title, hint.date && ' · ' + displayDate(hint.date))), icon('right')));
   const done = data.reminders.map(row => reminderOccurrence(row, today)).filter(item => item?.done);
   const number = done.length + plan.today.length + plan.overdue.filter(item => item.date === today).length;
   const names = new Map(data.pets.map(pet => [pet.id, pet.name]));
   const tasks = (rows, overdue = false) => rows.map(item => {
     const row = item.reminder;
-    const context = [names.get(row.petId), item.date !== today && displayDate(item.date), overdue && 'Просрочено']
+    const name = names.get(row.petId);
+    const context = [item.date !== today && displayDate(item.date), overdue && 'Просрочено']
       .filter(Boolean).join(' · ');
+    const review = row.feedingDays && notes.get(row.petId)?.hint.topic === 'molt';
     return h('button', { type: 'button', class: 'task' + (overdue ? ' late' : '') + (item.done ? ' done' : ''),
       role: row.feedingDays ? undefined : 'checkbox', 'aria-checked': row.feedingDays ? undefined : String(item.done),
-      click: () => actions.toggleReminder(item) },
+      click: () => { if (review) location.hash = pathFor('pets', row.petId); else actions.toggleReminder(item); } },
       row.feedingDays ? icon('feed') : h('span', { class: 'box' }, item.done && icon('check')),
-      h('span', { class: 'task-name' }, row.title, context && h('small', {}, context)),
+      h('span', { class: 'task-name' }, name && h('strong', {}, name),
+        review ? 'Проверить план кормления' : row.title, context && h('small', {}, context)),
       item.time && h('time', {}, item.time));
   });
   const upcoming = !plan.today.length && !plan.overdue.length;
   return h('section', { class: 'plan' },
     h('div', { class: 'section-head' }, number > 0 && progress(done.length, number),
       h('h2', {}, 'План ухода'), link('Календарь', 'care', 'quiet', 'right')),
+    round.total > 0 && h('a', { class: 'start-walk', href: '#round' }, icon('group'), walk,
+      h('small', {}, round.steps.length ? round.steps.length + ' / ' + round.total : String(round.total)), icon('right')),
     h('div', { class: 'tasks' }, tasks(plan.overdue, true), tasks(plan.today),
       upcoming && (done.length ? muted('На сегодня всё выполнено') :
         button('Напомнить о задаче', actions.addReminder, 'secondary', 'plus'))),
+    rows.length > 0 && h('div', { class: 'today-notes' }, rows.slice(0, 2),
+      rows.length > 2 && h('details', {}, h('summary', {}, 'Ещё наблюдений · ' + (rows.length - 2), icon('right')), rows.slice(2))),
     done.length > 0 && h('details', { class: 'fold', open: actions.completedOpen },
       h('summary', {}, icon('check'), 'Выполнено · ' + done.length, icon('right')),
       h('div', { class: 'tasks' }, tasks(done))),
@@ -52,8 +72,10 @@ export function attention(data) {
   for (const feed of data.feeds) {
     const count = counts.get(feed.id) || 0;
     if (selected ? feed.id !== selected : count) continue;
+    const days = count ? remainingFeedDays(data, feed.id, count, localStamp().slice(0, 10)) : null;
+    const estimate = days === null ? 'В запасе' : 'Дней кормления ≈ ' + (days || 'меньше одного') + ' · по 3 последним дням списаний';
     cards.push({ title: [feed.name, feed.size].filter(Boolean).join(' · '), value: count + ' шт.',
-      detail: count ? 'В запасе' : 'Запас закончился', symbol: 'feed', kind: count ? 'available' : 'low',
+      detail: count ? estimate : 'Запас закончился', symbol: 'feed', kind: count ? 'available' : 'low',
       route: pathFor('feeds', feed.id) });
   }
   return cards;
@@ -83,7 +105,7 @@ export function homeView(data, actions, api, cards) {
         count ? link(count + ' ' + word, 'pets', 'quiet', 'right') :
           button('Добавить паука', actions.addPet, 'quiet', 'plus')), cover),
     h('div', { class: 'dashboard' },
-      h('div', { class: 'stack' }, planPanel(data, actions, plan, now.slice(0, 10)),
+      h('div', { class: 'stack' }, planPanel(data, actions, plan, now),
         cards.length > 0 && h('section', { class: 'warnings' },
           h('div', { class: 'section-head' }, h('h2', {}, heading), feedButton),
           alertCards(cards))),
