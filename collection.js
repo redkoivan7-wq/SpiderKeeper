@@ -4,6 +4,7 @@ import { amount, day, isDate, movePet, petDefaults, placed, same } from './model
 import { enlarge, photoOptions, preparePhoto, releaseMedia, storeMedia } from './media.js';
 import { labels, petFields, ru } from './strings.js';
 import { statusLine } from './routine.js';
+import { observations } from './rounds.js';
 
 export const pathFor = (area, id, page) => area + '/' + encodeURIComponent(id) + (page ? '/' + page : '');
 export const fieldText = (values, key) => String(values.get(key) ?? '').trim();
@@ -298,11 +299,15 @@ export function passportView(data, pet, api, analytics) {
       h('small', {}, displayDate(item.date)), item.note && h('p', {}, item.note)));
   });
   const cover = petPhoto(data, pet);
+  const hints = pet.archived ? [] : observations(data, pet, localStamp().slice(0, 10));
   return [
     h('div', { class: 'actions section-links' }, link('К коллекции', 'pets', 'quiet', 'left'), link('Дневник', pathFor('care', pet.id)),
       link(ru.analytics, pathFor('analytics', pet.id))),
     heading(pet.name, pet.archived ? 'Паспорт · архив' : pet.scientific, button('Изменить', () => editPet(api, pet))),
     ...(pet.archived ? [] : [statusLine(data, pet, api)].filter(Boolean)),
+    ...hints.map(item => h('a', { class: 'today-note personal-note', href: '#guide/' + item.topic + '/' + encodeURIComponent(pet.id) },
+      icon(item.topic === 'molt' ? 'molt' : 'feed'),
+      h('span', {}, h('strong', {}, item.title), h('small', {}, item.detail)), icon('right'))),
     petGuide(data, pet),
     !pet.archived && h('div', { class: 'actions' }, button('Кормление', () => api.addEvent(pet.id, ru.feeding), 'primary', 'feed'),
       button('Линька', () => api.addEvent(pet.id, ru.molt), 'secondary', 'molt')),

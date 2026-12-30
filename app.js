@@ -1,3 +1,4 @@
+import { roundView } from './walk.js';
 import { guideLink, guideView } from './guide.js';
 import { LEGACY_KEY, createBackup, openJournal, parseBackup, readLegacy, storeBackup, uid } from './storage.js';
 import { button, careView, displayDate, empty, h, heading, icon, link, localStamp, muted, sections } from './ui.js';
@@ -115,7 +116,7 @@ function errorMessage(error) {
   return error?.message || 'Хранилище недоступно.';
 }
 
-const areas = { guide: 'Помощник владельца', terraria: ru.terraria, feeds: ru.feeds, analytics: ru.analytics };
+const areas = { round: 'Обход', guide: 'Помощник владельца', terraria: ru.terraria, feeds: ru.feeds, analytics: ru.analytics };
 function currentRoute() {
   const hash = location.hash.slice(1);
   const area = hash.split('/')[0];
@@ -158,7 +159,7 @@ function render() {
   for (const scope of scopes) scope.dispose();
   const { area, id, page } = routeParts(route);
   const active = area === 'terraria' || area === 'feeds' || (area === 'analytics' && id) ? 'pets'
-    : area === 'analytics' ? 'home' : ['game', 'guide'].includes(area) ? 'settings' : area;
+    : ['analytics', 'round'].includes(area) ? 'home' : ['game', 'guide'].includes(area) ? 'settings' : area;
   document.body.classList.toggle('is-home', area === 'home');
   document.documentElement.classList.toggle('large', !!data.settings.largeText);
   const cards = attention(data);
@@ -186,6 +187,20 @@ function render() {
       gameCleanup = mountGame(screen, {
         record, saveRecord, motion: data.settings.motion && !matchMedia('(prefers-reduced-motion: reduce)').matches, notice
       });
+      return;
+    case 'round':
+      screen.append(roundView(data, api, async change => {
+        if (busy) return;
+        busy = true;
+        try {
+          await commit(change);
+          render();
+          if (route === 'round') {
+            window.scrollTo(0, 0);
+            $('content').focus({ preventScroll: true });
+          }
+        } finally { busy = false; }
+      }));
       return;
     case 'home':
       screen.append(...homeView(data, actions, api, cards));
@@ -527,7 +542,7 @@ function settingsView() {
       button(data.feeds.length ? 'Выбрать корм' : 'Добавить корм', actions.feed, 'secondary', 'feed')),
     toggle('largeText', 'Крупный текст'), toggle('motion', 'Анимации и эффекты игры'));
   return [
-    heading('Настройки', 'SpiderKeeper 0.7'),
+    heading('Настройки', 'SpiderKeeper 0.8'),
     guideLink(),
     h('div', { class: 'actions section-links' }, link(ru.feeds, 'feeds', 'secondary', 'feed'),
       link(ru.terraria, 'terraria', 'secondary', 'home'), link(ru.analytics, 'analytics', 'secondary', 'journal'),
@@ -564,7 +579,7 @@ async function start() {
     if (!journal || busy || dialog.open || route === 'game') return;
     try {
       await refresh();
-      if (routeParts(route).area !== 'guide') render();
+      if (!['guide', 'round'].includes(routeParts(route).area)) render();
     } catch (error) { notice(errorMessage(error)); }
   });
 }

@@ -240,9 +240,10 @@ export async function createBackup(snapshot, record) {
     if (!blob) throw new Error('Не удалось прочитать все фотографии коллекции.');
     photos.push([id, await toDataURL(blob)]);
   }
+  const { round, ...journal } = snapshot.data;
   return JSON.stringify({
     format: BACKUP_FORMAT, version: SCHEMA, exportedAt: new Date().toISOString(),
-    ...snapshot.data, photos, record: Math.max(record, snapshot.data.gameRecord || 0)
+    ...journal, photos, record: Math.max(record, snapshot.data.gameRecord || 0)
   }, null, 2);
 }
 

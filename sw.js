@@ -1,8 +1,9 @@
-const PREFIX = 'spiderkeeper-stage007-';
+const PREFIX = 'spiderkeeper-stage008-';
 const CACHE = PREFIX + '3';
 const url = path => new URL(path, self.registration.scope).href;
 const entry = url('./');
 const shell = [
+  'rounds.js', 'walk.js', 'rounds.css',
   'guide.js', 'guide.css',
   'assets/tliltocatl-albopilosus.jpg',
   'assets/brachypelma-hamorii.jpg',
@@ -43,7 +44,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => (key.startsWith(PREFIX) || /^spiderkeeper-stage00[23456]-/.test(key)) && key !== CACHE)
+    await Promise.all(keys.filter(key => (key.startsWith(PREFIX) || /^spiderkeeper-stage00[234567]-/.test(key)) && key !== CACHE)
       .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
