@@ -1,8 +1,33 @@
-const PREFIX = 'spiderkeeper-stage006-';
+const PREFIX = 'spiderkeeper-stage007-';
 const CACHE = PREFIX + '3';
 const url = path => new URL(path, self.registration.scope).href;
 const entry = url('./');
 const shell = [
+  'guide.js', 'guide.css',
+  'assets/tliltocatl-albopilosus.jpg',
+  'assets/brachypelma-hamorii.jpg',
+  'assets/grammostola-pulchra.jpg',
+  'assets/acanthoscurria-geniculata.jpg',
+  'assets/aphonopelma-chalcodes.jpg',
+  'assets/aphonopelma-seemanni.jpg',
+  'assets/avicularia-avicularia.jpg',
+  'assets/caribena-versicolor.jpg',
+  'assets/brachypelmaauratum.jpg',
+  'assets/brachypelma-boehmei.jpg',
+  'assets/brachypelma-emilia.jpg',
+  'assets/brachypelma-albiceps.jpg',
+  'assets/chromatopelma-cyaneopubescens.jpg',
+  'assets/grammostola-pulchripes.jpg',
+  'assets/grammostola-rosea.jpg',
+  'assets/lasiodora-parahybana.jpg',
+  'assets/tliltocatl-vagans.jpg',
+  'assets/psalmopoeus-irminia.jpg',
+  'assets/cyriocosmus-elegans.jpg',
+  'assets/davus-pentaloris.jpg',
+  'assets/aphonopelma-hentzi.jpg',
+  'assets/avicularia-minatrix.jpg',
+  'assets/aphonopelma-anax.jpg',
+  'assets/lasiodora-klugi.jpg',
   'routine.js', 'assets/onest.css', 'assets/latin.woff2', 'assets/cyrillic.woff2', 'assets/tropical.webp',
   'dashboard.css', 'dashboard.js', 'appearance.js', 'index.html', 'styles.css', 'collection.css', 'model.js', 'strings.js', 'collection.js', 'push.js',
   'media.js', 'terraria.js', 'feed.js', 'analytics.js', 'care.js', 'app.js', 'ui.js', 'storage.js', 'catalog.js', 'game.js', 'pwa.js',
@@ -18,7 +43,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(key => (key.startsWith(PREFIX) || /^spiderkeeper-stage00[2345]-/.test(key)) && key !== CACHE)
+    await Promise.all(keys.filter(key => (key.startsWith(PREFIX) || /^spiderkeeper-stage00[23456]-/.test(key)) && key !== CACHE)
       .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
@@ -42,7 +67,7 @@ function reminderNames({ date, time, rules }) {
         get.onsuccess = () => {
           try {
             const { reminders, pets } = get.result;
-            resolve(reminders.filter(row => row.time === time && !row.done &&
+            resolve(reminders.filter(row => !row.paused && row.time === time && !row.done &&
               rules.includes(row.date + '/' + (row.repeat?.every ?? '')) &&
               (!row.repeat?.until || row.repeat.until >= date) && !row.repeat?.completed.includes(date))
               .map(row => [row.title, pets.find(pet => pet.id === row.petId)?.name].filter(Boolean).join(' · ')));

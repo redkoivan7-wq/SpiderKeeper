@@ -1,4 +1,5 @@
-import { button, catalogView, displayDate, displayStamp, empty, eventList, h, heading, icon, lastEvent, link, localStamp, muted, panel, recent } from './ui.js';
+import { petGuide, speciesPicker } from './guide.js';
+import { button, displayDate, displayStamp, empty, eventList, h, heading, icon, lastEvent, link, localStamp, muted, panel, recent } from './ui.js';
 import { amount, day, isDate, movePet, petDefaults, placed, same } from './model.js';
 import { enlarge, photoOptions, preparePhoto, releaseMedia, storeMedia } from './media.js';
 import { labels, petFields, ru } from './strings.js';
@@ -78,11 +79,11 @@ export function collectionView(data, api, filters) {
       link('Корм', 'feeds', 'secondary', 'feed'), link(ru.analytics, 'analytics', 'secondary', 'journal')),
     h('section', { class: 'panel' }, h('div', { class: 'filter-search' }, search, state),
       h('details', { class: 'filter-options', open: Boolean(filters.sex || filters.maturity || filters.species || filters.availability !== 'active') },
-        h('summary', {}, 'Фильтры, сортировка и архив'), controls)), results, catalogView()
+        h('summary', {}, 'Фильтры, сортировка и архив'), controls)), results, link('Справочник видов', 'guide/kinds', 'secondary', 'journal')
   ];
 }
 
-export function editPet(api, pet) {
+export function editPet(api, pet, selected) {
   const { control, showForm, commit } = api;
   const c = (key, options = {}) => control(key, petFields[key], pet?.[key] ?? petDefaults[key] ?? '', options);
   const name = control('name', 'Имя или номер', pet?.name, {
@@ -97,13 +98,23 @@ export function editPet(api, pet) {
     section.addEventListener('invalid', () => { section.open = true; }, true);
     return section;
   };
+  const common = c('species');
+  const latin = c('scientific');
+  const confidence = c('confidence', { choices: Object.entries(labels.confidence) });
+  const picker = speciesPicker(common, latin, confidence, selected);
+  const hint = h('small', { id: 'pet-name-hint', class: 'wide' }, 'Остальное можно заполнить позже.');
+  if (selected) {
+    hint.textContent = 'Вид из справочника · ' + selected.scientific;
+    const resetHint = () => { hint.textContent = 'Проверьте названия в разделе «Вид, пол и возраст».'; };
+    for (const field of [common, latin]) field.addEventListener('input', resetHint);
+  }
   const fields = [
-    name, h('small', { id: 'pet-name-hint', class: 'wide' }, 'Остальное можно заполнить позже.'),
+    name, hint,
     group('Фото', 'camera', ...photoOptions(control, 'Основное фото')),
     group('Вид, пол и возраст', 'spider',
-      c('species'), c('scientific'), c('sex', { choices: Object.entries(labels.sex) }), c('age'),
+      picker, common, latin, c('sex', { choices: Object.entries(labels.sex) }), c('age'),
       c('maturity', { choices: Object.entries(labels.maturity) }), c('stage'),
-      c('confidence', { choices: Object.entries(labels.confidence) }), c('origin')),
+      confidence, c('origin')),
     group('Размер и даты', 'calendar',
       c('sizeCm', { type: 'number', min: '0.01', step: 'any' }), c('metric', { choices: Object.entries(labels.metric) }),
       pet?.size && c('size'),
@@ -292,6 +303,7 @@ export function passportView(data, pet, api, analytics) {
       link(ru.analytics, pathFor('analytics', pet.id))),
     heading(pet.name, pet.archived ? 'Паспорт · архив' : pet.scientific, button('Изменить', () => editPet(api, pet))),
     ...(pet.archived ? [] : [statusLine(data, pet, api)].filter(Boolean)),
+    petGuide(data, pet),
     !pet.archived && h('div', { class: 'actions' }, button('Кормление', () => api.addEvent(pet.id, ru.feeding), 'primary', 'feed'),
       button('Линька', () => api.addEvent(pet.id, ru.molt), 'secondary', 'molt')),
     h('div', { class: 'two-up passport-panels' },

@@ -234,12 +234,6 @@ button:disabled, input:disabled { opacity: .55; cursor: default }
 summary { color: var(--green); cursor: pointer; min-height: 44px; padding-block: .65rem }
 .change-history > li { margin: .45rem 0 }
 .species-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: .6rem; margin-top: .9rem }
-.species-card { padding: 0 .72rem .35rem; background: #101916; border: 1px solid var(--line); border-radius: 12px; min-width: 0 }
-.species-card summary > strong { overflow-wrap: anywhere }
-.species-card summary > i { display: block; color: var(--muted); font-size: .87rem }
-.species-card p { margin-bottom: .65rem }
-.species-card a, .species-link a { display: inline-flex; align-items: center; gap: .36rem }
-.species-card a .icon, .species-link a .icon { width: 16px; height: 16px }
 
 .care-grid { grid-template-columns: minmax(264px, .75fr) minmax(0, 1fr) }
 .calendar-head { display: flex; align-items: center; justify-content: space-between; margin-block: .45rem }

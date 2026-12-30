@@ -1,3 +1,4 @@
+import { guideLink, guideView } from './guide.js';
 import { LEGACY_KEY, createBackup, openJournal, parseBackup, readLegacy, storeBackup, uid } from './storage.js';
 import { button, careView, displayDate, empty, h, heading, icon, link, localStamp, muted, sections } from './ui.js';
 import { homeView, alertCards, attention } from './dashboard.js';
@@ -114,7 +115,7 @@ function errorMessage(error) {
   return error?.message || 'Хранилище недоступно.';
 }
 
-const areas = { terraria: ru.terraria, feeds: ru.feeds, analytics: ru.analytics };
+const areas = { guide: 'Помощник владельца', terraria: ru.terraria, feeds: ru.feeds, analytics: ru.analytics };
 function currentRoute() {
   const hash = location.hash.slice(1);
   const area = hash.split('/')[0];
@@ -145,7 +146,7 @@ function makeAPI() {
       }
     },
     picture: (...args) => { media ??= newMediaScope(); return media.picture(...args); },
-    addEvent, editEvent, bulkCare, addPet: () => editPet(makeAPI()),
+    addEvent, editEvent, bulkCare, addPet: selected => editPet(makeAPI(), undefined, selected),
     move: pet => assign(data, makeAPI(), pet)
   };
 }
@@ -157,7 +158,7 @@ function render() {
   for (const scope of scopes) scope.dispose();
   const { area, id, page } = routeParts(route);
   const active = area === 'terraria' || area === 'feeds' || (area === 'analytics' && id) ? 'pets'
-    : area === 'analytics' ? 'home' : area === 'game' ? 'settings' : area;
+    : area === 'analytics' ? 'home' : ['game', 'guide'].includes(area) ? 'settings' : area;
   document.body.classList.toggle('is-home', area === 'home');
   document.documentElement.classList.toggle('large', !!data.settings.largeText);
   const cards = attention(data);
@@ -176,6 +177,11 @@ function render() {
   const terrarium = data.terraria.find(item => item.id === id);
   const unavailable = area => [link('К списку', area, 'quiet', 'left'), empty('Запись недоступна.')];
   switch (area) {
+    case 'guide': {
+      const owner = page && data.pets.find(item => encodeURIComponent(item.id) === page);
+      screen.append(...guideView(data, api, id, owner));
+      return;
+    }
     case 'game':
       gameCleanup = mountGame(screen, {
         record, saveRecord, motion: data.settings.motion && !matchMedia('(prefers-reduced-motion: reduce)').matches, notice
@@ -521,7 +527,8 @@ function settingsView() {
       button(data.feeds.length ? 'Выбрать корм' : 'Добавить корм', actions.feed, 'secondary', 'feed')),
     toggle('largeText', 'Крупный текст'), toggle('motion', 'Анимации и эффекты игры'));
   return [
-    heading('Настройки', 'SpiderKeeper 0.6'),
+    heading('Настройки', 'SpiderKeeper 0.7'),
+    guideLink(),
     h('div', { class: 'actions section-links' }, link(ru.feeds, 'feeds', 'secondary', 'feed'),
       link(ru.terraria, 'terraria', 'secondary', 'home'), link(ru.analytics, 'analytics', 'secondary', 'journal'),
       link('Охота паука', 'game', 'secondary', 'game')),
@@ -557,7 +564,7 @@ async function start() {
     if (!journal || busy || dialog.open || route === 'game') return;
     try {
       await refresh();
-      render();
+      if (routeParts(route).area !== 'guide') render();
     } catch (error) { notice(errorMessage(error)); }
   });
 }
