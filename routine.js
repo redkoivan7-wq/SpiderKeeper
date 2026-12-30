@@ -2,6 +2,40 @@ import { amount, changeReminder, clock, daysBetween, feedingDate, petStatus } fr
 import { button, displayDate, h, icon, localStamp, muted } from './ui.js';
 import { ru } from './strings.js';
 
+export function relativeDay(date, today) {
+  const days = daysBetween(date, today);
+  if (days === null) return '—';
+  if (!days) return 'сегодня';
+  if (days === 1) return 'вчера';
+  if (days === -1) return 'завтра';
+  const n = Math.abs(days);
+  const unit = { one: 'день', few: 'дня', many: 'дней' }[new Intl.PluralRules('ru').select(n)];
+  return days > 0 ? n + ' ' + unit + ' назад' : 'через ' + n + ' ' + unit;
+}
+
+export function careSnapshot(data, pet, api, today) {
+  const dates = new Map();
+  function remember(type, date) {
+    if (date && date <= today && date > (dates.get(type) || '')) dates.set(type, date);
+  }
+  remember(ru.feeding, pet.lastFeeding);
+  remember(ru.molt, pet.lastMolt);
+  for (const row of data.events) if (row.petId === pet.id) remember(row.type, row.date);
+  const { latest, plan } = petStatus(data, pet, today);
+  const metric = (type, title, symbol) => {
+    const date = dates.get(type);
+    return h('div', {}, h('dt', {}, icon(symbol), title),
+      h('dd', {}, date ? h('time', { datetime: date, title: displayDate(date) }, relativeDay(date, today)) : '—'));
+  };
+  const watch = latest && [ru.premolt, 'Линька началась', ru.refusal].includes(latest.type);
+  const next = plan && (plan.paused ? 'Кормление на паузе' :
+    (plan.date < today ? 'Пропущено · ' : 'Кормление · ') + relativeDay(plan.date, today) + (plan.time ? ' в ' + plan.time : ''));
+  return h('div', { class: 'snapshot' },
+    h('dl', { class: 'care-metrics' }, metric(ru.feeding, 'Поел', 'feed'), metric(ru.molt, 'Линька', 'molt'), metric('Вода', 'Вода', 'water')),
+    watch && h('span', { class: 'recent-care watch' }, latest.type + ' · ' + relativeDay(latest.date, today)),
+    plan && button(next, () => editPlan(data, api, plan), 'quiet plan-link' + (!plan.paused && plan.date <= today ? ' watch' : ''), 'bell'));
+}
+
 export function statusLine(data, pet, api) {
   if (pet.archived) return null;
   const today = localStamp().slice(0, 10);

@@ -5,6 +5,8 @@ import { changeReminder, dailyPlan, daysBetween, mergeCollections, migrate, move
 import { createBackup, normalize, parseBackup } from '../storage.js';
 import { feedingDate, feedingPlan, petStatus, reviseMeal, scheduleMeal } from '../model.js';
 import { scheduleFor } from '../push.js';
+import { applyChange, initialActivity, petJournal } from '../recovery.js';
+import { relativeDay } from '../routine.js';
 import { observations, remainingFeedDays, roundState, saveStep } from '../rounds.js';
 import { species, speciesOf, searchSpecies } from '../catalog.js';
 
@@ -51,6 +53,55 @@ const movement = { id: 'm1', petId: '1', fromId: '', toId: 't1', date, at, note:
 const terrarium = { ...terrariumDefaults, id: 't1', name: 'Первый террариум' };
 const entry = { id: 'init', feedId: 'lot', kind: 'add', delta: 9, date, time: '', note: '', eventId: '', undoOf: '' };
 const spend = { ...entry, id: 'spend', kind: 'feeding', delta: -3, eventId: 'feeding' };
+
+test('Undo restores an entire meal, reminder and inventory, and rejects stale revisions', () => {
+  const d = baseline();
+  d.feeds.push(feed);
+  d.stock.push(entry);
+  const before = structuredClone(d);
+  const saved = applyChange(d, {}, current => {
+    current.events.push(event);
+    scheduleMeal(current, event, 4, '14:30', () => 'plan');
+    postStock(current, spend);
+  }, initialActivity());
+  validate(d);
+  assert.match(saved.undo.title, /Списано 3/);
+  assert.throws(() => applyChange(d, {}, null, { revision: 2 }, saved.undo), /изменились/);
+  assert.deepEqual(applyChange(d, {}, null, { revision: 1 }, saved.undo).data, before);
+});
+
+test('Individual backup leaves out other pets, shared stock, settings, cover and game record', async () => {
+  const d = baseline();
+  d.settings.coverId = 'private';
+  d.pets.push({ ...d.pets[0], id: 'other', name: 'Питомец другого владельца', photoId: 'private' });
+  d.events.push(event, { ...event, id: 'otherEvent', petId: 'other' });
+  d.feeds.push(feed);
+  d.stock.push(entry, spend);
+  d.gameRecord = 777;
+  scheduleMeal(d, event, 3, '09:00', () => 'meal');
+  const data = petJournal(d, '1');
+  const copy = parseBackup(await createBackup({ data, photos: new Map() }, 0));
+  assert.equal(copy.data.pets.length, 1);
+  assert.equal(copy.data.reminders[0].mealId, event.id);
+  assert(copy.data.events.every(row => row.petId === '1'));
+  assert.equal(copy.data.stock.length, 0);
+  assert.deepEqual(copy.data.settings, {});
+  assert.equal(copy.record, 0);
+  assert.throws(() => petJournal(d, 'missing'));
+});
+
+test('Relative days use the local date and home preferences survive backup', async () => {
+  assert.equal(relativeDay('2026-11-20', date), 'вчера');
+  assert.equal(relativeDay('2026-11-24', date), 'через 3 дня');
+  assert.equal(relativeDay('2026-10-31', date), '21 день назад');
+  assert.equal(relativeDay('', date), '—');
+  const data = baseline();
+  data.settings.hiddenHome = ['food', 'recent'];
+  const copy = parseBackup(await createBackup({ data, photos: new Map() }, 0));
+  assert.deepEqual(copy.data.settings.hiddenHome, data.settings.hiddenHome);
+  data.settings.hiddenHome = ['invalid'];
+  assert.throws(() => validate(data));
+});
 
 test('Observations count consecutive refusals and compare unique past molt dates', () => {
   const d = baseline();
