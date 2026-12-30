@@ -228,6 +228,12 @@ try {
   await evaluate('[...document.querySelectorAll(".album-item")].find(el => el.innerText.includes("Удаляемый снимок")).querySelector(".actions button:last-child").click()');
   await submit();
   assert.equal(await evaluate('document.querySelectorAll(".album-item").length'), 2);
+  await click('#status button');
+  await check('document.querySelectorAll(".album-item").length === 3', 'undo deleted photo');
+  await evaluate('[...document.querySelectorAll(".album-item")].find(el => el.innerText.includes("Удаляемый снимок")).scrollIntoView()');
+  await check('Boolean([...document.querySelectorAll(".album-item")].find(el=>el.innerText.includes("Удаляемый снимок")).querySelector("img")?.naturalWidth)', 'undo restores blob');
+  await evaluate('[...document.querySelectorAll(".album-item")].find(el => el.innerText.includes("Удаляемый снимок")).querySelector(".actions button:last-child").click()');
+  await submit();
 
   await go('terraria');
   await clickLabel('Добавить террариум');
@@ -477,11 +483,28 @@ try {
   assert(parsed.photos.some(([, source]) => source === 'data:image/png;base64,' + image));
   assert(parsed.photos.some(([, source]) => source === 'data:image/png;base64,' + image2));
   assert.equal(parsed.record, record);
+  await check(includes('Полный экспорт ·'), 'full export timestamp');
+  await check(includes('Изменений · 0'), 'full export counter');
+  await go(passport);
+  await clickLabel('Экспорт питомца');
+  const petFile = await until(async () => (await readdir(downloads)).find(name => name.startsWith('SpiderKeeper-pet-') && name.endsWith('.json')), 'individual download');
+  const singleBytes = await readFile(join(downloads, petFile));
+  const single = JSON.parse(singleBytes.toString());
+  assert.equal(single.pets.length, 1);
+  assert.equal(single.pets[0].name, 'Рыжик обновлён');
+  assert.equal(single.album.length, 2);
+  assert.equal(single.growth.length, 1);
+  assert.equal(single.feeds.length, 0);
+  assert.equal(single.terraria.length, 0);
+  assert.equal(single.record, 0);
+  assert(single.photos.length >= 2 && single.photos.every(([id]) => single.album.some(photo => [photo.originalId, photo.thumbId].includes(id))));
+  await go('settings');
   const importCopy = async bytes => {
     await clickLabel('Импортировать');
     await file('backup', 'backup.json', bytes.toString('base64'), 'application/json');
     await submit();
   };
+  await importCopy(singleBytes);
   await importCopy(backup);
   await go('pets');
   assert.equal(await evaluate('document.querySelectorAll(".pet-card").length'), 3);
@@ -579,6 +602,7 @@ try {
   await evaluate('caches.open("spiderkeeper-stage002-1").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage003-1").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage004-2").then(() => true)');
+  await evaluate('caches.open("spiderkeeper-stage008-3").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage007-3").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage006-3").then(() => true)');
   await evaluate('caches.open("spiderkeeper-stage005-3").then(() => true)');
@@ -594,7 +618,7 @@ try {
   await click('#cancel');
   await clickLabel('Обновить');
   await check(exists('#nav [aria-current="page"]'), 'updated application');
-  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage008-4") && !keys.includes("spiderkeeper-stage008-3") && !keys.includes("spiderkeeper-stage007-3") && !keys.includes("spiderkeeper-stage006-3") && !keys.includes("spiderkeeper-stage005-3") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
+  await check('caches.keys().then(keys => keys.includes("spiderkeeper-stage009-4") && !keys.includes("spiderkeeper-stage009-3") && !keys.includes("spiderkeeper-stage008-3") && !keys.includes("spiderkeeper-stage007-3") && !keys.includes("spiderkeeper-stage006-3") && !keys.includes("spiderkeeper-stage005-3") && !keys.includes("spiderkeeper-stage004-2") && !keys.some(key => /^spiderkeeper-stage00[234]-1$/.test(key)))',
     'versioned cache cleanup');
 
   await send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 0, uploadThroughput: 0 });
@@ -862,6 +886,16 @@ try {
   assert.deepEqual(await journalData(), beforeBatch);
   await value('count', '1');
   await submit();
+  await click('#status button');
+  await check(includes('Действие отменено.'), 'batch undo');
+  assert.deepEqual(await journalData(), beforeBatch);
+  await clickLabel('Массовый уход');
+  await click('.batch-pets button');
+  await click('.batch-kind button:last-child');
+  await value('feed', batchFeed);
+  await click('[name=debit]');
+  await value('count', '1');
+  await submit();
   const batch = await journalData();
   assert.equal(batch.events.length, beforeBatch.events.length + 2);
   assert.equal(new Set(batch.events.slice(-2).map(row => row.petId)).size, 2);
@@ -930,6 +964,15 @@ try {
   await evaluate('document.querySelector(".walk [name=count]").value=1');
   await click('.walk-next');
   await check(includes('Обход · 2 из 4'), 'round saved');
+  await click('#status button');
+  await check(includes('Обход · 1 из 4'), 'undo step and return to pet');
+  assert.deepEqual(await journalData(), beforeWalk);
+  await click('.walk [data-type="Вода"]');
+  await click('.walk [data-type="Кормление"]');
+  await evaluate('document.querySelector(".walk select").selectedIndex=1;document.querySelector(".walk select").dispatchEvent(new Event("change"))');
+  await click('.walk-feeding input[type=checkbox]');
+  await click('.walk-next');
+  await check(includes('Обход · 2 из 4'), 'round re-saved');
   await go('home');
   await reopen();
   await check(includes('Продолжить обход'), 'resume from home');
@@ -954,6 +997,39 @@ try {
   await check(exists('.today-notes'), 'personal observations');
   await click('.today-note');
   await check(exists('.personal-note'), 'passport observation');
+  await go('home');
+  await check(exists('.backup-prompt'), 'backup reminder');
+  await click('.home-config');
+  for (const key of ['walk','food','tasks','shortcuts','links','climate','recent','molts']) await click('#fields [name='+key+']');
+  await submit();
+  await reopen();
+  await check(exists('.home-config'), 'customization still accessible');
+  assert.equal(await evaluate('document.querySelectorAll(".start-walk,.plan,.alerts,.summary-links,.shortcuts,.home-terra,.home-molts").length'), 0);
+  await click('.home-config');
+  await clickLabel('Показать всё');
+  await submit();
+  await check(exists('.start-walk'), 'reset dashboard');
+  await go('settings');
+  await click('.undo-last');
+  await check(includes('Действие отменено.'), 'undo via settings');
+  await go('home');
+  assert.equal(await evaluate(exists('.start-walk')), false);
+  await click('.home-config');
+  await clickLabel('Показать всё');
+  await submit();
+  await go('pets');
+  await filter('Вид списка', 'rows');
+  await reopen();
+  await check(exists('.compact .care-metrics'), 'view mode restored');
+  await check(includes('сегодня'), 'care recency');
+  await go('home');
+  await click('.home-config');
+  await click('#fields [name=walk]');
+  await submit();
+  await evaluate('import("./storage.js").then(async m=>{const other=await m.openJournal();await other.change(d=>{d.settings.motion=!d.settings.motion})})');
+  await click('#status button');
+  await check(includes('Отмена недоступна'), 'protect changes in another window');
+  assert.equal(await evaluate(exists('.start-walk')), false);
   await send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
 
   await fresh();
@@ -963,7 +1039,7 @@ try {
   await clickLabel('Добавить паука');
   assert(!(await evaluate('document.querySelector("#dialog").open')));
   assert.deepEqual(runtimeErrors, []);
-  console.log('Passed: offline rounds, rollback, resume, personal observations, offline species guide, passport autofill, feeding pause, service worker push, simulated pairing and schedule sync, dashboard, calendar, recurring reminders, v1, live IndexedDB v2 migration, v2/v3 import, album/molt/placement/feed/chart UI, XSS-safe text, offline writes, game, all viewport widths, update/cache cleanup, storage unavailable and quota rollback.');
+  console.log('Passed: undo, individual export and backup counters, home customization, compact cards, offline rounds, rollback, resume, personal observations, offline species guide, passport autofill, feeding pause, service worker push, simulated pairing and schedule sync, dashboard, calendar, recurring reminders, v1, live IndexedDB v2 migration, v2/v3 import, album/molt/placement/feed/chart UI, XSS-safe text, offline writes, game, all viewport widths, update/cache cleanup, storage unavailable and quota rollback.');
 } finally {
   socket?.close();
   browser.kill();

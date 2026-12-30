@@ -3,7 +3,7 @@ import { button, displayDate, displayStamp, empty, eventList, h, heading, icon, 
 import { amount, day, isDate, movePet, petDefaults, placed, same } from './model.js';
 import { enlarge, photoOptions, preparePhoto, releaseMedia, storeMedia } from './media.js';
 import { labels, petFields, ru } from './strings.js';
-import { statusLine } from './routine.js';
+import { careSnapshot, statusLine } from './routine.js';
 import { observations } from './rounds.js';
 
 export const pathFor = (area, id, page) => area + '/' + encodeURIComponent(id) + (page ? '/' + page : '');
@@ -28,13 +28,17 @@ export function collectionView(data, api, filters) {
   const search = h('input', { type: 'search', 'aria-label': 'Поиск по имени и виду', placeholder: 'Имя или вид', value: filters.query });
   const select = (name, attr, options) => choice(name, options, filters[attr], value => { filters[attr] = value; update(); });
   const scientific = [...new Set(data.pets.map(pet => pet.scientific).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const mode = choice('Вид списка', [['cards', 'Крупные карточки'], ['rows', 'Компактный список']], filters.mode, value => {
+    filters.mode = value;
+    try { localStorage.setItem('spiderkeeper_view', value); } catch { /* Session only. */ }
+    update();
+  });
   const controls = h('div', { class: 'collection-filters' },
     select('Пол', 'sex', [['', 'Любой пол'], ...Object.entries(labels.sex)]),
     select('Возрастная группа', 'maturity', [['', 'Любой возраст'], ['juvenile', 'Молодые'], ['adult', 'Взрослые']]),
     select('Научное название', 'species', [['', 'Все виды'], ...scientific.map(type => [type, type])]),
     select('Активные или архивные', 'availability', [['active', ru.active], ['archive', ru.archive], ['all', 'Все питомцы']]),
-    select('Сортировка', 'order', [['name', 'По имени'], ['acquired', 'По приобретению'], ['molt', 'По последней линьке']]),
-    select('Вид списка', 'mode', [['cards', 'Крупные карточки'], ['rows', 'Компактный список']]));
+    select('Сортировка', 'order', [['name', 'По имени'], ['acquired', 'По приобретению'], ['molt', 'По последней линьке']]));
   search.addEventListener('input', () => { filters.query = search.value; update(); });
   let scope;
   function update() {
@@ -52,20 +56,21 @@ export function collectionView(data, api, filters) {
     )).sort(compare);
     state.textContent = filtered.length + ' из ' + data.pets.length;
     results.classList.toggle('compact', filters.mode === 'rows');
+    const today = localStamp().slice(0, 10);
     results.replaceChildren(...(filtered.length ? filtered.map(pet => {
       const photo = petPhoto(data, pet);
       const terrarium = data.terraria.find(item => item.id === placed(data, pet.id));
       return h('article', { class: 'pet-card collection-card' },
         pet.photoId && h('div', { class: 'pet-art' }, scope.picture(photo?.thumbId || pet.photoId, 'Фото питомца ' + pet.name)),
         h('div', { class: 'pet-body' },
-          h('h2', {}, h('a', { href: '#' + pathFor('pets', pet.id) }, pet.name)),
-          statusLine(data, pet, api),
-          pet.scientific && h('p', { class: 'scientific' }, h('i', {}, pet.scientific)),
+          h('h2', {}, h('a', { href: '#' + pathFor('pets', pet.id) }, pet.name),
+            filters.mode === 'rows' && (pet.archived || pet.sex !== 'unknown') &&
+              h('small', {}, pet.archived ? ru.archive : labels.sex[pet.sex])),
+          (pet.scientific || pet.species) && h('p', { class: 'scientific' }, h('i', {}, pet.scientific || pet.species)),
           h('div', { class: 'tags' }, [pet.sex !== 'unknown' && labels.sex[pet.sex], pet.stage || (pet.maturity && labels.maturity[pet.maturity]),
             pet.sizeCm !== null ? cm(pet.sizeCm) : pet.size, pet.archived && ru.archive].filter(Boolean).map(tag => h('span', {}, tag))),
-          h('dl', { class: 'pet-details' }, detail('Последняя линька', displayDate(lastEvent(data, pet, ru.molt)?.date)),
-            detail('Последнее кормление', displayDate(lastEvent(data, pet, ru.feeding)?.date)),
-            detail('Террариум', terrarium?.name || '—')),
+          terrarium && h('small', { class: 'card-home' }, icon('home'), terrarium.name),
+          careSnapshot(data, pet, api, today),
           h('div', { class: 'actions' }, link('Паспорт', pathFor('pets', pet.id), 'primary'),
             link('Дневник', pathFor('care', pet.id)), button('Изменить', () => editPet(api, pet)))
         ));
@@ -79,8 +84,9 @@ export function collectionView(data, api, filters) {
     h('div', { class: 'shortcut-grid collection-links' }, link('Террариумы', 'terraria', 'secondary', 'home'),
       link('Корм', 'feeds', 'secondary', 'feed'), link(ru.analytics, 'analytics', 'secondary', 'journal')),
     h('section', { class: 'panel' }, h('div', { class: 'filter-search' }, search, state),
-      h('details', { class: 'filter-options', open: Boolean(filters.sex || filters.maturity || filters.species || filters.availability !== 'active') },
-        h('summary', {}, 'Фильтры, сортировка и архив'), controls)), results, link('Справочник видов', 'guide/kinds', 'secondary', 'journal')
+      h('div', { class: 'list-controls' }, mode,
+        h('details', { class: 'filter-options', open: Boolean(filters.sex || filters.maturity || filters.species || filters.availability !== 'active') },
+          h('summary', {}, 'Фильтры, сортировка и архив'), controls))), results, link('Справочник видов', 'guide/kinds', 'secondary', 'journal')
   ];
 }
 
@@ -315,6 +321,7 @@ export function passportView(data, pet, api, analytics) {
       panel('Сведения', h('div', {}, h('dl', { class: 'facts' }, personal),
         h('div', { class: 'actions' }, !pet.archived && button('Переселить', () => api.move(pet)),
           button(pet.archived ? 'Вернуть из архива' : 'Архивировать', () => archive(api, pet), 'quiet'),
+          button('Экспорт питомца', () => api.exportCopy(pet.id), 'secondary', 'journal'),
           pet.archived && button('Удалить карточку', () => deleteArchived(data, api, pet), 'quiet')))),
       panel('Основное фото', cover ? h('button', { type: 'button', class: 'photo-button cover-photo',
         'aria-label': 'Открыть основное фото', click: () => enlarge(api.readFile, cover.originalId, pet.name, dateLabel(cover.date)) },

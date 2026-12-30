@@ -1,8 +1,9 @@
+import { backupThreshold } from './recovery.js';
 import { roundView } from './walk.js';
 import { guideLink, guideView } from './guide.js';
 import { LEGACY_KEY, createBackup, openJournal, parseBackup, readLegacy, storeBackup, uid } from './storage.js';
-import { button, careView, displayDate, empty, h, heading, icon, link, localStamp, muted, sections } from './ui.js';
-import { homeView, alertCards, attention } from './dashboard.js';
+import { button, careView, displayDate, displayStamp, empty, h, heading, icon, link, localStamp, muted, sections } from './ui.js';
+import { homeView, alertCards, attention, configureHome } from './dashboard.js';
 import { chooseCover, chooseFeed } from './appearance.js';
 import { mountGame } from './game.js';
 import { setupPwa } from './pwa.js';
@@ -26,6 +27,7 @@ const storageError = $('storage-error');
 const RECORD_KEY = 'spiderkeeper_game_record';
 const filters = { pet: '', day: '', month: new Date() };
 const collectionFilters = { query: '', sex: '', maturity: '', species: '', order: 'name', mode: 'cards', availability: 'active' };
+try { if (localStorage.getItem('spiderkeeper_view') === 'rows') collectionFilters.mode = 'rows'; } catch { /* Use cards. */ }
 let data = migrate({ pets: [], events: [], reminders: [], settings: { motion: true } });
 let journal;
 let route;
@@ -81,11 +83,30 @@ function saveRecord(value) {
   localStorage.setItem(RECORD_KEY, String(record));
 }
 
-function notice(message) {
+function notice(message, withUndo = false) {
   clearTimeout(statusTimer);
-  status.textContent = message;
+  const canUndo = withUndo && journal?.undoTitle;
+  status.replaceChildren(h('span', {}, message));
+  if (canUndo) status.append(button('Отменить', undoLast, 'quiet'));
   status.hidden = false;
-  statusTimer = setTimeout(() => { status.hidden = true; }, 3200);
+  statusTimer = setTimeout(() => { status.hidden = true; }, canUndo ? 9000 : 3200);
+}
+
+async function undoLast() {
+  if (busy || dialog.open || !journal?.undoTitle) return;
+  busy = true;
+  try {
+    acceptWrite(await journal.undo());
+    const { area, id } = routeParts(route);
+    const list = { pets: data.pets, feeds: data.feeds, terraria: data.terraria }[area];
+    if (id && list && !list.some(row => row.id === id)) location.hash = area;
+    else render();
+    notice('Действие отменено.');
+  } catch (error) {
+    await refresh().catch(() => {});
+    render();
+    notice(errorMessage(error));
+  } finally { busy = false; }
 }
 const pwa = setupPwa({
   connection: $('connection'), update: $('update'), notice,
@@ -139,7 +160,8 @@ function newMediaScope() {
 function makeAPI() {
   let media;
   return {
-    control, showForm, commit, write, notice, uid, readFile, newMediaScope,
+    control, showForm, commit, write, notice, uid, readFile, newMediaScope, exportCopy,
+    backupDue: journal?.activity.changes >= backupThreshold ? journal.activity.changes : 0,
     petCreated(id) {
       const { query, sex, maturity, species, availability } = collectionFilters;
       if (route !== 'pets' || query || sex || maturity || species || availability !== 'active') {
@@ -234,6 +256,7 @@ function navigate() {
   }
   render();
   window.scrollTo(0, 0);
+  if (route === 'settings/backup') screen.querySelector('.backup-panel')?.scrollIntoView({ block: 'center' });
   $('content').focus({ preventScroll: true });
 }
 async function refresh() {
@@ -245,6 +268,9 @@ async function refresh() {
 async function commit(change) {
   if (!journal) throw new Error('Для сохранения нужно доступное хранилище IndexedDB.');
   acceptWrite(await journal.change(change));
+  if (journal.undoTitle) {
+    notice(journal.undoTitle, true);
+  }
 }
 function acceptWrite(next) {
   readingVersion++;
@@ -256,7 +282,7 @@ async function write(change, message) {
   try {
     await commit(change);
     render();
-    notice(message);
+    notice(message, true);
   } catch (error) { notice(errorMessage(error)); }
 }
 function addEvent(petId, type, date) { eventEditor(data, makeAPI(), petId, type, date); }
@@ -407,7 +433,7 @@ const actions = {
         (screen.querySelector('.tasks .task:not(.done)') || screen.querySelector('.fold summary') ||
           screen.querySelector('.plan a'))?.focus({ preventScroll: true });
       }
-      notice((item.done ? 'Возвращено в план · ' : 'Выполнено · ') + displayDate(item.date));
+      notice((item.done ? 'Возвращено в план · ' : 'Выполнено · ') + displayDate(item.date), true);
     } catch (error) { notice(errorMessage(error)); }
   },
   filterPet(pet) {
@@ -440,10 +466,11 @@ form.addEventListener('submit', async event => {
   $('cancel').disabled = true;
   $('close-dialog').disabled = true;
   try {
+    const revision = journal.activity.revision;
     const message = await saveForm(new FormData(form));
     dialog.close();
     render();
-    notice(message);
+    notice(message === 'Запись добавлена в дневник.' && journal.undoTitle ? journal.undoTitle : message, revision !== journal.activity.revision);
   } catch (error) {
     $('form-error').textContent = errorMessage(error);
     $('form-error').hidden = false;
@@ -480,6 +507,24 @@ function download(content, name) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
+async function exportCopy(petId) {
+  try {
+    const snapshot = journal ? await journal.snapshot(petId) : { data, photos: new Map() };
+    if (petId && !journal) throw new Error('Для экспорта питомца откройте локальное хранилище.');
+    const stored = [...snapshot.photos.values()].reduce((sum, blob) => sum + blob.size, 0);
+    if (stored > 24 * 1024 * 1024 && !window.confirm('Фотографии занимают около ' +
+        Math.ceil(stored / 1048576) + ' МБ. JSON будет крупнее. Продолжить экспорт?')) return;
+    const text = await createBackup(snapshot, petId ? 0 : record);
+    const prefix = petId ? 'SpiderKeeper-pet-' : 'SpiderKeeper-';
+    download(text, prefix + localStamp().slice(0, 10) + '.json');
+    if (!petId && journal) {
+      await journal.markExported(snapshot);
+      if (route === 'settings' && !dialog.open) render();
+    }
+    notice(petId ? 'Файл питомца подготовлен. Проверьте загрузки.' : 'Файл подготовлен. Проверьте, что он сохранён на устройстве.');
+  } catch (error) { notice(errorMessage(error)); }
+}
+
 function settingsView() {
   const install = h('section', { class: 'panel' }, h('h2', {}, 'Приложение на устройстве'),
     pwa.standalone() ? muted('SpiderKeeper открыт как установленное приложение.')
@@ -488,20 +533,15 @@ function settingsView() {
         h('li', {}, 'Android и Windows · найдите установку приложения в меню совместимого браузера.')),
     h('div', { class: 'actions' }, pwa.canInstall() && button('Установить', pwa.install, 'primary'),
       button('Проверить обновления', pwa.checkUpdates)));
-  const backup = h('section', { class: 'panel' }, h('h2', {}, 'Резервная копия'),
+  const activity = journal?.activity;
+  const backup = h('section', { class: 'panel backup-panel' }, h('h2', {}, 'Резервная копия'),
+    activity && h('div', { class: 'backup-info' },
+      h('strong', {}, activity.exportedAt ? 'Полный экспорт · ' + displayStamp(activity.exportedAt) : 'Даты полного экспорта пока нет'),
+      h('span', {}, 'Изменений · ' + activity.changes),
+      activity.changes >= backupThreshold && h('b', {}, 'Пора обновить копию')),
     muted('Коллекция и фото хранятся на устройстве. Импорт добавляет записи и сохраняет обе версии при конфликте.'),
     h('div', { class: 'actions' },
-      button('Экспортировать', async () => {
-        try {
-          const snapshot = journal ? await journal.snapshot() : { data, photos: new Map() };
-          const stored = [...snapshot.photos.values()].reduce((sum, blob) => sum + blob.size, 0);
-          if (stored > 24 * 1024 * 1024 && !window.confirm('Фотографии занимают около ' +
-              Math.ceil(stored / 1048576) + ' МБ. JSON будет крупнее. Продолжить экспорт?')) return;
-          const text = await createBackup(snapshot, record);
-          download(text, 'SpiderKeeper-' + localStamp().slice(0, 10) + '.json');
-          notice('Резервная копия подготовлена.');
-        } catch (error) { notice(errorMessage(error)); }
-      }, 'primary'),
+      button('Экспортировать', () => exportCopy(), 'primary'),
       button('Импортировать', () => showForm('Импорт резервной копии', [
         control('backup', 'Файл SpiderKeeper в формате JSON', '', { type: 'file', required: true, accept: '.json,application/json' })
       ], async values => {
@@ -540,9 +580,11 @@ function settingsView() {
   const appearance = h('section', { class: 'panel' }, h('h2', {}, 'Внешний вид'),
     h('div', { class: 'actions' }, button('Фото в шапке', actions.cover, 'secondary', 'camera'),
       button(data.feeds.length ? 'Выбрать корм' : 'Добавить корм', actions.feed, 'secondary', 'feed')),
+    button('Настроить главную', () => configureHome(data, makeAPI()), 'secondary home-config', 'settings'),
     toggle('largeText', 'Крупный текст'), toggle('motion', 'Анимации и эффекты игры'));
   return [
-    heading('Настройки', 'SpiderKeeper 0.8'),
+    heading('Настройки', 'SpiderKeeper 0.9'),
+    ...(journal?.undoTitle ? [button('Отменить последнее действие · ' + journal.undoTitle, undoLast, 'secondary undo-last')] : []),
     guideLink(),
     h('div', { class: 'actions section-links' }, link(ru.feeds, 'feeds', 'secondary', 'feed'),
       link(ru.terraria, 'terraria', 'secondary', 'home'), link(ru.analytics, 'analytics', 'secondary', 'journal'),
@@ -572,8 +614,9 @@ async function start() {
   let minute = localStamp();
   setInterval(() => {
     if (busy || dialog.open || menu.open || localStamp() === minute) return;
+    const newDay = minute.slice(0, 10) !== localStamp().slice(0, 10);
     minute = localStamp();
-    if (route === 'home' || routeParts(route).area === 'care') render();
+    if ((newDay && routeParts(route).area === 'pets') || route === 'home' || routeParts(route).area === 'care') render();
   }, 15000);
   window.addEventListener('focus', async () => {
     if (!journal || busy || dialog.open || route === 'game') return;

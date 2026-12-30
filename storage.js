@@ -1,3 +1,4 @@
+import { applyChange, initialActivity, petJournal } from './recovery.js';
 import { migrate, mergeCollections, photoKeys, validate } from './model.js';
 export const LEGACY_KEY = 'spiderkeeper_v1';
 export const BACKUP_FORMAT = 'spiderkeeper';
@@ -136,18 +137,34 @@ function transaction(db, mode, action) {
 
 export async function openJournal() {
   const db = await openDatabase();
-  const change = mutate => transaction(db, 'readwrite', (journal, photos, result, run) => {
-    const request = journal.get('data');
-    request.onsuccess = () => run(() => {
-      const data = request.result ? migrate(request.result) : readLegacy();
-      if (mutate) {
-        mutate(data, photos);
-        validate(data);
-      }
-      if (mutate || request.result?.schema !== SCHEMA) journal.put(data, 'data');
-      result(data);
+  let activity = initialActivity();
+  let undoPoint;
+  async function change(mutate, { undo, importing } = {}) {
+    const saved = await transaction(db, 'readwrite', (journal, photos, result, run) => {
+      const metadata = journal.get('activity');
+      const request = journal.get('data');
+      request.onsuccess = () => run(() => {
+        const meta = metadata.result || initialActivity();
+        const data = request.result ? migrate(request.result) : readLegacy();
+        if (!mutate && !undo) {
+          if (request.result?.schema !== SCHEMA) journal.put(data, 'data');
+          return result({ data, meta });
+        }
+        const update = applyChange(data, photos, mutate, meta, undo, run);
+        validate(update.data);
+        if (!update.unchanged) {
+          meta.revision++;
+          if (update.counted) { meta.changes++; meta.total++; }
+          journal.put(update.data, 'data');
+          journal.put(meta, 'activity');
+        }
+        result({ ...update, meta });
+      });
     });
-  });
+    activity = saved.meta;
+    undoPoint = importing ? undefined : saved.undo;
+    return saved.data;
+  }
   try {
     await change();
   } catch (error) {
@@ -156,10 +173,35 @@ export async function openJournal() {
   }
   return {
     change,
-    read() {
-      return transaction(db, 'readonly', (journal, _photos, result) => {
+    get activity() { return activity; },
+    get undoTitle() { return undoPoint?.title; },
+    async undo() {
+      if (!undoPoint) throw new Error('Нет доступных действий для отмены.');
+      return change(null, { undo: undoPoint });
+    },
+    async read() {
+      const snapshot = await transaction(db, 'readonly', (journal, _photos, result) => {
+        const meta = journal.get('activity');
         const request = journal.get('data');
-        request.onsuccess = () => result(request.result);
+        request.onsuccess = () => result({ data: request.result, meta: meta.result || initialActivity() });
+      });
+      activity = snapshot.meta;
+      if (undoPoint?.revision !== activity.revision) undoPoint = undefined;
+      return snapshot.data;
+    },
+    async markExported(snapshot) {
+      activity = await transaction(db, 'readwrite', (journal, _photos, result, run) => {
+        const request = journal.get('activity');
+        request.onsuccess = () => run(() => {
+          const meta = request.result || initialActivity();
+          if (snapshot.activity.revision >= (meta.exportRevision ?? 0)) {
+            meta.changes = meta.total - snapshot.activity.total;
+            meta.exportedAt = new Date().toISOString();
+            meta.exportRevision = snapshot.activity.revision;
+            journal.put(meta, 'activity');
+          }
+          result(meta);
+        });
       });
     },
     file(key) {
@@ -168,14 +210,19 @@ export async function openJournal() {
         request.onsuccess = () => result(request.result);
       });
     },
-    async snapshot() {
+    async snapshot(petId) {
       return transaction(db, 'readonly', (journal, photos, result, run) => {
-        const data = journal.get('data');
-        const keys = photos.getAllKeys();
-        const blobs = photos.getAll();
-        blobs.onsuccess = () => run(() => result({
-          data: data.result, photos: new Map(keys.result.map((key, index) => [key, blobs.result[index]]))
-        }));
+        const meta = journal.get('activity');
+        const request = journal.get('data');
+        request.onsuccess = () => run(() => {
+          const data = petId ? petJournal(request.result, petId) : request.result;
+          const files = new Map();
+          for (const id of photoKeys(data)) {
+            const file = photos.get(id);
+            file.onsuccess = () => { if (file.result) files.set(id, file.result); };
+          }
+          result({ data, photos: files, activity: meta.result || initialActivity() });
+        });
       });
     }
   };
@@ -303,5 +350,5 @@ export async function storeBackup(journal, backup) {
     for (const [id, blob] of backup.photos) {
       if (referenced.has(keys.get(id))) photoStore.put(blob, keys.get(id));
     }
-  });
+  }, { importing: true });
 }

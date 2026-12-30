@@ -1,4 +1,8 @@
 export const lists = ['terraria', 'placements', 'album', 'growth', 'environment', 'maintenance', 'feeds', 'stock'];
+export const homeBlocks = {
+  tasks: 'Задачи и наблюдения', walk: 'Начать обход', food: 'Запас корма', climate: 'Параметры террариумов',
+  shortcuts: 'Быстрая запись', links: 'Ссылки на разделы', recent: 'Последние события', molts: 'Последние линьки'
+};
 export const petDefaults = {
   origin: '', age: '', maturity: '', sizeCm: null, metric: 'legs', confidence: 'unknown',
   behavior: '', archived: false
@@ -386,7 +390,10 @@ export function validate(data, photos) {
     planned.add(row.petId);
   }
   const tables = Object.fromEntries(lists.map(key => [key, checkedRows(data, key, rules[key])]));
-  const { coverId = '', feedId = '', largeText = false } = data.settings || {};
+  const { coverId = '', feedId = '', largeText = false, hiddenHome = [] } = data.settings || {};
+  if (!Array.isArray(hiddenHome) || hiddenHome.some(key => typeof key !== 'string' || !Object.hasOwn(homeBlocks, key))) {
+    throw new Error('Проверьте выбранные блоки главной страницы.');
+  }
   if (!string(coverId) || !string(feedId) || (feedId && !tables.feeds.has(feedId)) || !bool(largeText)) {
     throw new Error('Проверьте настройки главного экрана в копии.');
   }

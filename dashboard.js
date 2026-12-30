@@ -1,5 +1,5 @@
 import { button, displayDate, eventList, h, icon, lastEvent, link, localStamp, muted, panel, recent } from './ui.js';
-import { dailyPlan, reminderOccurrence, stockCounts } from './model.js';
+import { dailyPlan, homeBlocks, reminderOccurrence, stockCounts } from './model.js';
 import { ru } from './strings.js';
 import { environmentAlerts, environmentSummary } from './terraria.js';
 import { pathFor } from './collection.js';
@@ -14,7 +14,22 @@ function progress(done, total) {
   return ring;
 }
 
-function planPanel(data, actions, plan, now) {
+export function configureHome(data, api) {
+  const hidden = data.settings.hiddenHome || [];
+  const choices = Object.entries(homeBlocks).map(([key, title]) =>
+    h('label', { class: 'check home-option wide' }, h('input', { type: 'checkbox', name: key, checked: !hidden.includes(key) }), title));
+  const reset = button('Показать всё', () => {
+    for (const choice of choices) choice.querySelector('input').checked = true;
+  }, 'quiet wide');
+  api.showForm('Настроить главную', [...choices, reset], async input => {
+    await api.commit(current => {
+      current.settings.hiddenHome = Object.keys(homeBlocks).filter(key => !input.has(key));
+    });
+    return 'Главный экран обновлён.';
+  });
+}
+
+function planPanel(data, actions, plan, now, show) {
   const today = now.slice(0, 10);
   const round = roundState(data, now);
   const walk = round.steps.length ? (round.pet ? 'Продолжить обход' : 'Итоги обхода') : 'Начать обход';
@@ -45,11 +60,13 @@ function planPanel(data, actions, plan, now) {
       item.time && h('time', {}, item.time));
   });
   const upcoming = !plan.today.length && !plan.overdue.length;
+  const start = show('walk') && round.total > 0 && h('a', { class: 'start-walk', href: '#round' }, icon('group'), walk,
+    h('small', {}, round.steps.length ? round.steps.length + ' / ' + round.total : String(round.total)), icon('right'));
+  if (!show('tasks')) return start;
   return h('section', { class: 'plan' },
     h('div', { class: 'section-head' }, number > 0 && progress(done.length, number),
       h('h2', {}, 'План ухода'), link('Календарь', 'care', 'quiet', 'right')),
-    round.total > 0 && h('a', { class: 'start-walk', href: '#round' }, icon('group'), walk,
-      h('small', {}, round.steps.length ? round.steps.length + ' / ' + round.total : String(round.total)), icon('right')),
+    start,
     h('div', { class: 'tasks' }, tasks(plan.overdue, true), tasks(plan.today),
       upcoming && (done.length ? muted('На сегодня всё выполнено') :
         button('Напомнить о задаче', actions.addReminder, 'secondary', 'plus'))),
@@ -86,6 +103,8 @@ export const alertCards = cards => h('div', { class: 'alerts' }, cards.map(card 
     h('b', {}, card.value), h('strong', {}, card.title), h('small', {}, card.detail))));
 
 export function homeView(data, actions, api, cards) {
+  const show = key => !data.settings.hiddenHome?.includes(key);
+  cards = cards.filter(card => show(card.kind === 'climate' ? 'climate' : 'food'));
   const now = localStamp();
   const plan = dailyPlan(data.reminders, now);
   const count = data.pets.filter(pet => !pet.archived).length;
@@ -105,27 +124,29 @@ export function homeView(data, actions, api, cards) {
         count ? link(count + ' ' + word, 'pets', 'quiet', 'right') :
           button('Добавить паука', actions.addPet, 'quiet', 'plus')), cover),
     h('div', { class: 'dashboard' },
-      h('div', { class: 'stack' }, planPanel(data, actions, plan, now),
+      h('div', { class: 'stack' }, planPanel(data, actions, plan, now, show),
         cards.length > 0 && h('section', { class: 'warnings' },
-          h('div', { class: 'section-head' }, h('h2', {}, heading), feedButton),
+          h('div', { class: 'section-head' }, h('h2', {}, heading), show('food') && feedButton),
           alertCards(cards))),
       h('div', { class: 'stack' },
-        h('section', { class: 'shortcuts' }, h('h2', {}, 'Быстрая запись'),
+        show('shortcuts') && h('section', { class: 'shortcuts' }, h('h2', {}, 'Быстрая запись'),
           h('div', { class: 'shortcut-grid' },
             button(ru.feeding, () => actions.addEvent(undefined, ru.feeding), 'secondary', 'feed'),
             button('Вода', () => actions.addEvent(undefined, 'Вода'), 'secondary', 'water'),
             button('Замер', actions.measure, 'secondary', 'gauge'))),
-        h('div', { class: 'panel summary-links' },
-          !cards.length && h('div', { class: 'section-head' }, h('h2', {}, 'Запас корма'), feedButton),
-          tile('feeds', ru.feeds, data.feeds.length, 'feed'),
-          tile('terraria', ru.terraria, data.terraria.length, 'home'),
-          tile('analytics', ru.analytics, '', 'journal')))),
+        (show('links') || (!cards.length && show('food'))) && h('div', { class: 'panel summary-links' },
+          !cards.length && show('food') && h('div', { class: 'section-head' }, h('h2', {}, 'Запас корма'), feedButton),
+          show('links') && tile('feeds', ru.feeds, data.feeds.length, 'feed'),
+          show('links') && tile('terraria', ru.terraria, data.terraria.length, 'home'),
+          show('links') && tile('analytics', ru.analytics, '', 'journal')))),
+    api.backupDue > 0 && link('Пора обновить копию · изменений ' + api.backupDue, 'settings/backup', 'secondary backup-prompt', 'journal'),
     h('div', { class: 'two-up' },
-      panel('Последние события', eventList(recent(data.events).slice(0, 4), data), link('Весь дневник', 'care', 'quiet', 'arrow')),
-      panel(ru.terraria, data.terraria.length ? h('div', { class: 'home-terra' }, data.terraria.slice(0, 3).map(item =>
+      show('recent') && panel('Последние события', eventList(recent(data.events).slice(0, 4), data), link('Весь дневник', 'care', 'quiet', 'arrow')),
+      show('climate') && panel(ru.terraria, data.terraria.length ? h('div', { class: 'home-terra' }, data.terraria.slice(0, 3).map(item =>
         h('article', { class: 'stat' }, link(item.name, pathFor('terraria', item.id), 'quiet'), environmentSummary(data, item))))
         : muted('Добавьте террариум, чтобы видеть его параметры.'), link('Все', 'terraria', 'quiet', 'arrow'))),
-    h('details', { class: 'panel home-molts' }, h('summary', {}, 'Последние линьки питомцев'),
-      eventList(recent(data.pets.map(pet => lastEvent(data, pet, ru.molt)).filter(Boolean)).slice(0, 5), data))
-  ];
+    show('molts') && h('details', { class: 'panel home-molts' }, h('summary', {}, 'Последние линьки питомцев'),
+      eventList(recent(data.pets.map(pet => lastEvent(data, pet, ru.molt)).filter(Boolean)).slice(0, 5), data)),
+    button('Настроить главную', () => configureHome(data, api), 'quiet home-config', 'settings')
+  ].filter(Boolean);
 }
