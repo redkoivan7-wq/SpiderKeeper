@@ -94,6 +94,7 @@ export function reminderDate(row, index) {
 }
 
 export function scheduled(row, date) {
+  if (row.paused) return false;
   if (!row.repeat) return date === row.date;
   if (!isDate(date) || date < row.date || (row.repeat.until && date > row.repeat.until)) return false;
   if (row.repeat.every !== 'monthly') return daysBetween(row.date, date) % row.repeat.every === 0;
@@ -116,8 +117,8 @@ export function scheduleMeal(data, meal, days, time, uid) {
   if (pet.lastFeeding > meal.date || data.events.some(row => row.petId === meal.petId &&
     row.type === 'Кормление' && row.date + row.time > meal.date + meal.time)) return;
   if (previous) {
-    const { feedingDays, mealId, ...task } = previous;
-    changeReminder(data.reminders, previous, previous.date <= meal.date ? [{ ...task, done: true }] : []);
+    const { feedingDays, mealId, paused, ...task } = previous;
+    changeReminder(data.reminders, previous, !paused && previous.date <= meal.date ? [{ ...task, done: true }] : []);
   }
   if (!days) return;
   const date = feedingDate(meal.date, days);
@@ -152,7 +153,7 @@ export function petStatus(data, pet, today) {
 
 // With no day selected, show one outstanding occurrence per series, including overdue ones.
 export function reminderOccurrence(row, day = '') {
-  if (day && !scheduled(row, day)) return null;
+  if (row.paused || (day && !scheduled(row, day))) return null;
   let date = day || row.date;
   let done = row.done;
   if (row.repeat) {
@@ -191,6 +192,7 @@ export function dailyPlan(rows, now) {
   const today = now.slice(0, 10);
   const plan = { overdue: [], today: [], next: [], completed: 0 };
   for (const row of rows) {
+    if (row.paused) continue;
     const first = reminderOccurrence(row);
     const current = reminderOccurrence(row, today);
     if (!first.done && first.date < today) plan.overdue.push(first);
@@ -373,6 +375,9 @@ export function validate(data, photos) {
   const planned = new Set();
   for (const row of data.reminders) {
     validateSchedule(row);
+    if (row.paused !== undefined && (typeof row.paused !== 'boolean' || !row.feedingDays)) {
+      throw new Error('Пауза доступна только для плана кормления.');
+    }
     if (row.feedingDays === undefined && row.mealId === undefined) continue;
     const meal = events.get(row.mealId);
     if (!pets.has(row.petId) || pets.get(row.petId).archived || planned.has(row.petId) || row.repeat || row.done ||

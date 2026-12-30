@@ -1,4 +1,3 @@
-import { species } from './catalog.js';
 import { labels, ru } from './strings.js';
 import { reminderOccurrence, scheduled } from './model.js';
 
@@ -141,17 +140,6 @@ export function panel(title, body, action) {
     h('div', { class: 'section-head' }, h('h2', {}, title), action), body);
 }
 
-const sourceLink = item => h('a', { href: item.source, target: '_blank', rel: 'noopener noreferrer' },
-  'World Spider Catalog', icon('external'));
-
-export function catalogView() {
-  return panel('Справочник видов', h('div', { class: 'species-grid' }, species.map(item =>
-    h('details', { class: 'species-card' },
-      h('summary', {}, h('strong', {}, item.name), h('i', {}, item.scientific)),
-      h('p', { class: 'muted' }, 'Ареал · ' + item.range),
-      h('p', {}, item.description), h('p', {}, sourceLink(item))))));
-}
-
 export function calendarView(date, day, events, reminders, onMonth, onDay) {
   const year = date.getFullYear();
   const month = date.getMonth();
@@ -199,7 +187,7 @@ export function careView(data, actions, filters) {
   const belongs = item => !filters.pet || item.petId === filters.pet;
   const datedFilter = item => !filters.day || item.date === filters.day;
   const events = recent(data.events.filter(belongs));
-  const reminders = data.reminders.filter(belongs);
+  const reminders = data.reminders.filter(row => !row.paused && belongs(row));
   const visible = agenda(reminders, filters.day);
   return [
     heading('Уход', null,

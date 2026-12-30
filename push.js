@@ -8,7 +8,7 @@ function saved() {
 }
 
 export function scheduleFor(rows) {
-  return rows.filter(row => row.time && !row.done).map(({ date, time, repeat }) =>
+  return rows.filter(row => !row.paused && row.time && !row.done).map(({ date, time, repeat }) =>
     ({ date, time, ...(repeat && { repeat: { every: repeat.every, until: repeat.until, completed: repeat.completed } }) }));
 }
 

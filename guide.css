@@ -1,0 +1,69 @@
+.guide-banner, .guide-entry, .guide-tile {
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.guide-banner {
+  display: grid;
+  align-content: end;
+  min-height: 11rem;
+  padding: 1.25rem;
+  background: linear-gradient(90deg, #0c2118 0%, #0c2118de 32%, transparent 92%),
+    linear-gradient(0deg,#07150fe8,transparent 90%), url('./assets/tropical.webp') 75% 48% / cover;
+}
+.guide-banner h2 { font-size: clamp(1.45rem, 5vw, 2rem); margin: .2rem 0 .65rem }
+.guide-banner small { color: #defdca; font-weight: 580 }
+.guide-banner span { display: flex; align-items: center; gap: .3rem; font-weight: 630; color: var(--green) }
+.guide-entry {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: .75rem;
+  padding: .95rem;
+  line-height: 1.35;
+}
+.guide-entry small { display: block; color: var(--muted); margin-top: .2rem }
+.guide-entry > .icon:first-child { color: var(--green); background: #23392b; width: 40px; height: 40px; padding: 9px; border-radius: 14px }
+.guide-entry > .icon:last-child { color: var(--muted); width: 18px }
+.guide-lessons, .pet-guide { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%, 16rem), 1fr)); gap: .65rem }
+.guide-warning { background: #241e16; border: 1px solid #55422c; padding: 1rem; border-radius: var(--radius) }
+.guide-warning strong { color: var(--amber) }
+.guide-warning p, .observations p { margin: .3rem 0 0; font-size: .94rem }
+.observations details > div { margin-block: 1rem .25rem }
+.observations strong, .lesson span { color: var(--green) }
+.observations details > div:last-child strong { color: var(--amber) }
+.guide-sources a, .guide-species figcaption a { color: var(--green); text-underline-offset: .2em; overflow-wrap: anywhere }
+.guide-sources a { display: block; padding-block: .65rem }
+.guide-sources .icon, .guide-species .icon { width: 1em; height: 1em; margin-left: .35em; vertical-align: middle }
+.guide-species figure { min-width: 0; margin: 0 }
+.guide-species img { width: 100%; max-height: 23rem; object-fit: contain; border-radius: var(--radius); display: block }
+.guide-species figcaption { font-size: .8rem; color: var(--muted); margin-top: .5rem; overflow-wrap: anywhere }
+.guide-species figcaption a { color: inherit }
+.guide-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr)); gap: .75rem }
+input[type="search"]::placeholder { color: #a4b4ac; opacity: 1 }
+.filter-search small { white-space: nowrap }
+.guide-tile { overflow: hidden; display: block; text-align: left; padding: 0; line-height: 1.25; font-size: .94rem }
+.guide-tile img { width: 100%; aspect-ratio: 1.32; object-fit: cover; display: block }
+.guide-tile span { display: block; padding: .75rem; min-width: 0 }
+.guide-tile i { display: block; color: var(--muted); font-weight: 430; font-size: .85rem; margin-top: .35rem }
+.guide-tile:hover, .guide-entry:hover, .guide-banner:hover { border-color: var(--green) }
+.guide-grid .empty { grid-column: 1 / -1 }
+.species-options { display: grid; gap: .4rem; overflow-y: auto; max-height: 14rem; margin-top: .4rem }
+.species-options .guide-tile { display: flex; align-items: center; gap: 0; width: 100% }
+.species-options img { width: 4.4rem; height: 100%; flex: none }
+.lesson { display: grid; gap: .75rem }
+.lesson span { float: left; width: 1.8rem; line-height: 1.8rem; text-align: center; margin-right: .65rem; background: #253b2d; border-radius: 50%; font-weight: 650 }
+.lesson h2 { line-height: 1.8rem }
+.lesson p { margin-bottom: 0 }
+@media (max-width: 370px) {
+  .guide-grid { grid-template-columns: 1fr }
+  .guide-grid .guide-tile { display: flex; align-items: center }
+  .guide-grid img { width: 30%; height: 100%; flex: none }
+}
+@media (min-width: 750px) {
+  .guide-grid { grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)) }
+}

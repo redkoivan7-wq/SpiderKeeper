@@ -5,6 +5,38 @@ import { changeReminder, dailyPlan, daysBetween, mergeCollections, migrate, move
 import { createBackup, normalize, parseBackup } from '../storage.js';
 import { feedingDate, feedingPlan, petStatus, reviseMeal, scheduleMeal } from '../model.js';
 import { scheduleFor } from '../push.js';
+import { species, speciesOf, searchSpecies } from '../catalog.js';
+
+test('Guide search accepts aliases but passport identification needs a full match', () => {
+  assert.equal(new Set(species.map(row => row.id)).size, 24);
+  for (const row of species) {
+    assert.equal(speciesOf({ scientific: row.scientific.toUpperCase() }), row);
+    assert.equal(speciesOf({ species: row.name }), row);
+    for (const url of [row.guide, row.source, row.photo.page]) assert.equal(new URL(url).protocol, 'https:');
+  }
+  assert.equal(speciesOf({ scientific: 'Tliltocatl', species: species[0].name }), undefined);
+  assert.equal(searchSpecies('brachypelma albopilosum')[0], species[0]);
+  assert.equal(searchSpecies('черный бразильский')[0].scientific, 'Grammostola pulchra');
+});
+
+test('A paused plan skips calendar and push, then restarts without misleading history', () => {
+  const data = baseline();
+  data.events.push(event);
+  scheduleMeal(data, event, 3, '16:00', () => 'plan1');
+  const plan = data.reminders[0];
+  plan.paused = 'true';
+  assert.throws(() => validate(data));
+  plan.paused = true;
+  validate(data);
+  assert.deepEqual(scheduleFor(data.reminders), []);
+  assert.deepEqual(dailyPlan(data.reminders, '2026-11-25T18:00'), { overdue: [], today: [], next: [], completed: 0 });
+  const meal = { ...event, id: 'later', date: '2026-12-01' };
+  data.events.push(meal);
+  scheduleMeal(data, meal, 3, '16:00', () => 'plan2');
+  validate(data);
+  assert.equal(data.reminders.length, 1);
+  assert.deepEqual(scheduleFor(data.reminders), [{ date: '2026-12-04', time: '16:00' }]);
+});
 
 const date = '2026-11-21';
 const at = date + 'T08:00:00.000Z';
@@ -57,7 +89,8 @@ test('meal interval follows actual date and leaves manual reminders alone', () =
 test('meal plans survive v3 restore and remapping and reject bad references', async () => {
   const d = baseline();
   d.events.push(event);
-  scheduleMeal(d, event, 7, '', () => 'planned');
+  scheduleMeal(d, event, 7, '16:00', () => 'planned');
+  d.reminders[0].paused = true;
   const copy = parseBackup(await createBackup({ data: d, photos: new Map() }, 0)).data;
   const local = baseline();
   local.pets[0].name = 'Другой';
@@ -67,6 +100,7 @@ test('meal plans survive v3 restore and remapping and reject bad references', as
   assert.equal(local.reminders.length, 1);
   const plan = feedingPlan(local, local.pets[1].id);
   assert.notEqual(plan.mealId, event.id);
+  assert.equal(plan.paused, true);
   assert.deepEqual(scheduleFor(local.reminders), []);
   plan.mealId = event.id;
   assert.throws(() => validate(local), /план кормления/);
